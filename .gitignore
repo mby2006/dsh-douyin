@@ -1,0 +1,15 @@
+# Project-local memory and scratch state, not part of the plugin.
+.workbuddy/
+
+# Dependencies and logs
+node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editor and OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

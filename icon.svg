@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Douyin panel">
+  <defs>
+    <linearGradient id="dy-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12232b"/>
+      <stop offset="1" stop-color="#1a1220"/>
+    </linearGradient>
+    <linearGradient id="dy-accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#25f4ee"/>
+      <stop offset="1" stop-color="#fe2c55"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#dy-bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="none" stroke="url(#dy-accent)" stroke-opacity="0.6" stroke-width="4"/>
+  <rect x="56" y="60" width="144" height="108" rx="24" fill="none" stroke="url(#dy-accent)" stroke-width="10"/>
+  <path d="M112 96 L152 114 L112 132 Z" fill="#ffffff"/>
+  <circle cx="110" cy="196" r="8" fill="#25f4ee"/>
+  <circle cx="128" cy="196" r="8" fill="#ffffff" fill-opacity="0.55"/>
+  <circle cx="146" cy="196" r="8" fill="#fe2c55"/>
+</svg>
