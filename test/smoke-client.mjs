@@ -112,7 +112,9 @@ new Function('window', 'document', 'navigator', 'require', 'fetch', 'setTimeout'
 )
 
 if (!definition) throw new Error('module did not register a factory')
-if (definition.id !== '@local/dsh-douyin') throw new Error(`unexpected module id ${definition.id}`)
+// The module id has to follow the package name, so read it instead of pinning it.
+const expectedId = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).name
+if (definition.id !== expectedId) throw new Error(`unexpected module id ${definition.id}, expected ${expectedId}`)
 
 const mod = definition.factory(requireStub)
 const registrations = []

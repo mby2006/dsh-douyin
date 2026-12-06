@@ -12,7 +12,7 @@
  * player from being cropped in a panel narrower than a desktop window.
  */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-douyin',
+  id: 'dsh-douyin-webview',
   factory(require) {
     const React = require('react')
     const h = React.createElement

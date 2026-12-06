@@ -1,9 +1,21 @@
 {
-  "name": "@local/dsh-douyin",
+  "name": "dsh-douyin-webview",
   "version": "0.2.0",
-  "private": true,
   "type": "module",
   "description": "Douyin in the DSH main area: a persistent WebView2 profile on Windows renders the live Douyin web page, with an in-panel reload control.",
+  "keywords": [
+    "dsh-plugin",
+    "dsh",
+    "deepseek-harness",
+    "douyin",
+    "webview2"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mby2006/dsh-douyin.git"
+  },
+  "homepage": "https://github.com/mby2006/dsh-douyin#readme",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

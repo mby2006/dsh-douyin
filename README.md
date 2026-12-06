@@ -12,7 +12,8 @@
   <a href="https://github.com/mby2006/dsh-douyin"><img src="https://img.shields.io/github/stars/mby2006/dsh-douyin?logo=github&label=Stars" alt="GitHub stars"></a>
   <img src="https://img.shields.io/badge/dsh-plugin-purple" alt="DSH plugin">
   <img src="https://img.shields.io/badge/Windows-x64%20%7C%20arm64-0078D6?logo=windows&logoColor=fff" alt="Windows">
-  <img src="https://img.shields.io/badge/license-private-lightgrey" alt="private">
+  <img src="https://img.shields.io/badge/license-MIT-65a30d?style=flat" alt="MIT license">
+  <img src="https://img.shields.io/npm/v/dsh-douyin-webview?logo=npm&label=npm" alt="npm version">
   <br>
   <img src="https://img.shields.io/badge/WebView2-1.0.4370.26-4B32C3" alt="WebView2">
   <img src="https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=000" alt="JavaScript">
@@ -109,15 +110,27 @@ return h(windows ? WindowsFeed : FeedTab, { t })
 
 ## 安装
 
-插件本体是一个本地 bundle，用软链接进配置档，**改代码不需要重新安装**：
+**从 npm 安装**（预构建，Windows 原生后端随包发布，不需要本地编译）：
+
+```sh
+dsh plugin --profile desktop add dsh-douyin-webview
+```
+
+**或从 GitHub 源码安装**（首次会请求 `allowBuilds` 授权，按提示重试即可）：
+
+```sh
+dsh plugin --profile desktop add github:mby2006/dsh-douyin
+```
+
+**本地开发**用软链接，改代码不需要重新安装：
 
 ```jsonc
 // ~/.dsh/profiles/desktop/package.json
 {
   "dependencies": {
-    "@local/dsh-douyin": "link:C:/Users/demon/Documents/deepseek-harness/default-workspace/plugins/dsh-douyin"
+    "dsh-douyin-webview": "link:.../plugins/dsh-douyin"
   },
-  "dsh": { "profile": { "bundles": ["@local/dsh-douyin"] } }
+  "dsh": { "profile": { "bundles": ["dsh-douyin-webview"] } }
 }
 ```
 
