@@ -13,7 +13,6 @@
   <img src="https://img.shields.io/badge/dsh-plugin-purple" alt="DSH plugin">
   <img src="https://img.shields.io/badge/Windows-x64%20%7C%20arm64-0078D6?logo=windows&logoColor=fff" alt="Windows">
   <img src="https://img.shields.io/badge/license-MIT-65a30d?style=flat" alt="MIT license">
-  <img src="https://img.shields.io/npm/v/dsh-douyin-webview?logo=npm&label=npm" alt="npm version">
   <br>
   <img src="https://img.shields.io/badge/WebView2-1.0.4370.26-4B32C3" alt="WebView2">
   <img src="https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=000" alt="JavaScript">
@@ -110,16 +109,20 @@ return h(windows ? WindowsFeed : FeedTab, { t })
 
 ## 安装
 
-**从 npm 安装**（预构建，Windows 原生后端随包发布，不需要本地编译）：
-
-```sh
-dsh plugin --profile desktop add dsh-douyin-webview
-```
-
-**或从 GitHub 源码安装**（首次会请求 `allowBuilds` 授权，按提示重试即可）：
+**从 GitHub 安装**：
 
 ```sh
 dsh plugin --profile desktop add github:mby2006/dsh-douyin
+```
+
+仓库里已经带了 `native/win-x64/` 的可执行文件与两个 DLL，**不需要本地编译**。首次安装若提示 `allowBuilds` 授权，按提示重试即可。
+
+**或用预构建包**（不必克隆整个仓库）：
+
+下载 [dsh-douyin-webview-0.2.0.tgz](https://github.com/mby2006/dsh-douyin/releases/download/v0.2.0/dsh-douyin-webview-0.2.0.tgz)，然后：
+
+```sh
+dsh plugin --profile desktop add ./dsh-douyin-webview-0.2.0.tgz
 ```
 
 **本地开发**用软链接，改代码不需要重新安装：
