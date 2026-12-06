@@ -1,15 +1,15 @@
 /**
  * Douyin bundle, Host half.
  *
- * Serves the small JSON API the sidebar panel calls:
+ * Serves the local diagnostics endpoint:
  *
  *   GET /douyin-plugin/api/status              CLI presence + `auth status`
- *   GET /douyin-plugin/api/open-external?url=   the desktop's default browser
  *
  * Everything is read-only over the official CLI: this plugin never writes to a
  * session, never posts, comments or publishes, and never touches the running
  * agent. `auth logout` is deliberately not exposed.
  */
+import { nativePanels } from './native-panel.js'
 import { spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -148,7 +148,7 @@ function sendJson(res, status, body) {
  * @param {import('node:http').IncomingMessage} req - the request.
  * @param {import('node:http').ServerResponse} res - the response.
  */
-async function handle(req, res) {
+async function handle(req, res, panels) {
   // Only same-origin page code may drive this API: a cross-site request from a
   // random tab carries `cross-site` here and is refused.
   const site = req.headers['sec-fetch-site']
@@ -160,6 +160,8 @@ async function handle(req, res) {
   const action = url.pathname.slice(PREFIX.length).replace(/^\/api\//, '')
 
   switch (action) {
+    case 'panel':
+      return panels.handle(req, res, sendJson)
     case 'status': {
       const bin = resolveCli()
       const shellUa = String(req.headers['user-agent'] ?? '')
@@ -205,16 +207,6 @@ async function handle(req, res) {
       })
       return
     }
-    case 'open-external': {
-      const target = url.searchParams.get('url') ?? ''
-      if (!isDouyinUrl(target)) {
-        sendJson(res, 400, { ok: false, error: { code: 'BAD_URL', message: '只允许在系统浏览器打开 douyin.com 的 https 地址。' } })
-        return
-      }
-      const result = await openInBrowser(target)
-      sendJson(res, 200, result.ok ? { ok: true } : { ok: false, error: { code: 'LAUNCH_FAILED', message: result.error } })
-      return
-    }
     default:
       sendJson(res, 404, { ok: false, error: { code: 'NOT_FOUND', message: `未知接口 ${action}` } })
   }
@@ -246,54 +238,6 @@ const runtime = {
   node: process.versions.node ?? null,
 }
 
-/**
- * Open a URL in the desktop's default browser.
- *
- * The embedded browser is off-limits to a plugin, and the application window
- * denies `window.open`, so this is the only working route to a full Douyin
- * page. No shell is involved: each platform gets an executable plus the URL as
- * one argument.
- * @param {string} target - an https URL on a douyin.com host.
- * @returns {Promise<{ ok: boolean, error?: string }>} whether the launcher started.
- */
-function openInBrowser(target) {
-  return new Promise((resolve) => {
-    let command
-    let args
-    if (process.platform === 'win32') {
-      command = 'rundll32.exe'
-      args = ['url.dll,FileProtocolHandler', target]
-    } else if (process.platform === 'darwin') {
-      command = 'open'
-      args = [target]
-    } else {
-      command = 'xdg-open'
-      args = [target]
-    }
-    try {
-      const child = spawn(command, args, { windowsHide: false, detached: true, stdio: 'ignore' })
-      child.on('error', (error) => resolve({ ok: false, error: String(error?.message ?? error) }))
-      child.unref()
-      resolve({ ok: true })
-    } catch (error) {
-      resolve({ ok: false, error: String(error?.message ?? error) })
-    }
-  })
-}
-
-/**
- * @param {string} value - a candidate URL from the page.
- * @returns {boolean} whether it is a plain https URL on a douyin.com host.
- */
-function isDouyinUrl(value) {
-  try {
-    const url = new URL(value)
-    return url.protocol === 'https:' && (url.hostname === 'douyin.com' || url.hostname.endsWith('.douyin.com'))
-  } catch {
-    return false
-  }
-}
-
 /** @type {string[]} */
 export const inject = ['webServer']
 
@@ -303,7 +247,14 @@ export const inject = ['webServer']
  */
 export function apply(ctx) {
   ctx.effect(
-    () => ctx.webServer.register({ kind: 'prefix', path: PREFIX, handler: handle }),
+    () => {
+      const panels = nativePanels()
+      const unregister = ctx.webServer.register({ kind: 'prefix', path: PREFIX, handler: (req, res) => handle(req, res, panels) })
+      return () => {
+        panels.dispose()
+        unregister?.()
+      }
+    },
     'dsh-douyin: /douyin-plugin routes',
   )
 }

@@ -138,7 +138,7 @@ if (!names.includes('main:douyin')) throw new Error('missing main panel')
 
 const page = registrations.find((entry) => entry.options.name === 'main')
 const face = page.options.inject()
-if (typeof face.t !== 'function' || typeof face.actions.openExternal !== 'function') throw new Error('inject face incomplete')
+if (typeof face.t !== 'function') throw new Error('inject face incomplete')
 
 /** Tab props seen by the most recent render, in document order. */
 let lastTabs = []
@@ -323,19 +323,14 @@ if (guest.loaded.length !== beforeReload + 1) throw new Error('reload navigated 
 if (guest.focused !== true) throw new Error('reload did not hand focus back to the guest')
 console.log('reload returns home and refocuses the guest')
 
-// ─── the toolbar is deliberately two controls ─────────────────────────────
-// 刷新 and 在浏览器打开 are all this panel offers; everything else was removed
-// on request, so none of it may come back.
-for (const label of ['刷新', '在浏览器打开']) {
-  if (!lastLabels.includes(label)) throw new Error(`toolbar is missing the ${label} control`)
-}
-for (const gone of ['收藏', '账号', '影院']) {
+if (lastButtons.length !== 1 || lastButtons[0].children !== '刷新') throw new Error('expected only the reload button')
+for (const gone of ['在浏览器打开', '收藏', '账号', '影院']) {
   if (lastLabels.includes(gone)) throw new Error(`the ${gone} control is still rendered`)
 }
 for (const gone of ['AccountDrawer', 'FavoritesDrawer', 'pageLoginScript', 'readList', 'shortCount', 'shortDate', "t('account')", "t('favorites')", "t('cinema')", 'drawer', 'login-begin']) {
   if (source.includes(gone)) throw new Error(`a removed feature is still present: ${gone}`)
 }
-console.log('toolbar is reload + open-in-browser only')
+console.log('toolbar contains only reload')
 
 // A dictionary key nothing reads is a string that will drift out of sync with
 // every other locale, so the panel keeps none.

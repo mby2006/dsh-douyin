@@ -2,9 +2,184 @@
 
 左栏多了一个「抖音」入口。点开它，**主区域就是一个抖音网页视图**：页面、导航、搜索、播放器全是抖音自己的样子，可以正常刷；左侧会话和正在跑的任务在后台照常继续。
 
-插件**不改页面结构**。它对页面只做两件事：让抖音认这是普通 Chrome，让播放器在窄面板里不被裁掉。
+插件**不改页面结构**。
 
-## 它是怎么挂上去的
+## 两条后端
+
+同一份界面代码，按平台挑后端：
+
+| 平台 | 后端 | 登录态 |
+|---|---|---|
+| Windows 桌面版 | 独立的 WebView2 进程（`native/win-x64/DouyinView.exe`，源码 `native/DouyinView.cs`） | 磁盘 profile，重启仍在 |
+| 其它平台 | Electron `<webview>` 访客 | 内存分区，重启即掉 |
+
+选择逻辑在 `client.js` 的 `DouyinPage`：
+
+```js
+const windows = window.dshDesktop?.browser && /^Win/i.test(navigator.platform || '')
+return h(windows ? WindowsFeed : FeedTab, { t })
+```
+
+两条路径**互不相干**：Windows 走原生进程，完全不碰 `<webview>` 租约；其它平台沿用旧的访客方案。下面先讲 Windows，再讲旧方案。
+
+---
+
+## Windows 后端（原生 WebView2）
+
+### 架构
+
+```
+渲染进程（应用窗口）
+  WindowsFeed                                   工具条 + 一个空 div.dy-stage
+    │  POST /douyin-plugin/api/panel   { id, action, bounds }
+    ▼
+Host 子进程
+  index.js  inject: ['webServer']  →  /douyin-plugin/api/{status,panel}
+  native-panel.js                   →  暂存二进制、spawn 子进程、翻译 stdout
+    │  spawn  DouyinView.exe <guid>        stdin: "x y w h" / "reload" / "close"
+    ▼
+独立进程
+  DouyinView.exe（WinForms + WebView2）
+    └─ 一个顶层 Form（owner = DSH 主窗口）→ WebView2 控制器 → https://www.douyin.com/
+```
+
+### 进程协议
+
+`POST /douyin-plugin/api/panel`，要求 `x-dsh-douyin: panel` 且 `content-type: application/json`，body ≤ 1 KB，`id` 必须是标准 GUID。只接受 **Windows x64 / ARM64**，最多 4 个并发面板。
+
+| action | 含义 | 返回 |
+|---|---|---|
+| `open` | 首次调用时启动进程 | `state` = `opening` / `attached` / `ready` / `failed` |
+| `layout` | `bounds` = `[x, y, w, h]`，同时充当心跳 | 同上 |
+| `reload` | 重新导航回首页 | 同上 |
+| `close` | 结束进程 | `{ ok: true }` |
+
+子进程 stdout 只有三种行，`native-panel.js` 直接翻译成状态：
+
+```
+attached          找到宿主窗口、校验通过
+ready             页面导航成功
+error <text>      失败原因（会把消息原样送到面板状态行）
+```
+
+心跳超过 **120 秒**无更新会被回收；`close` 会先写 `close\n`，5 秒后仍不退才 `kill`。
+
+### 窗口承载
+
+面板不是 `<webview>`，是一个**真正的顶层窗口**，由 DSH 主窗口作为 owner：
+
+- `SetWindowLongPtrW(hwnd, GWL_HWNDPARENT, dshWindow)` —— 面板跟随宿主的 Z 序组、宿主最小化时一起隐藏、不进任务栏和 Alt+Tab
+- 坐标：渲染进程送 **CSS 像素**（相对视口），原生侧 `ClientToScreen` 转屏幕坐标。**不能用设备像素**：进程是 DPI 不感知的，Windows 会虚拟化它的坐标系
+- `bounds` 为空（`[0,0,0,0]`）或被裁到宿主客户区之外时隐藏窗口，否则 `SWP_SHOWWINDOW` + 设置 `controller.Bounds`
+- 窗口不做 owner 校验以外的信任：`FindWindow("Chrome_WidgetWin_1", "DSH Douyin <guid>")` 找到窗口后，还要 `QueryFullProcessImageName` 确认 owner 进程是 `DeepSeek Harness.exe`，否则拒绝挂载
+
+### profile 与登录态
+
+```
+%LOCALAPPDATA%\DeepSeekHarness\dsh-douyin\WebView2
+```
+
+一个固定路径，所有面板共用，所以**登录一次、重启还在**。这也是引入原生后端唯一的目的。
+
+`test/smoke-storage.ps1` 验证这一点：四个阶段各起一个**独立进程**，`save` 写 cookie、`read` 在**新进程**里读回、`logout` 清除、`empty` 再确认。四阶段全绿才说明 profile 真的落盘。
+
+### 安全边界
+
+面板是一个能跑任意网页的浏览器，所以出口收得很紧：
+
+| 项 | 设置 |
+|---|---|
+| 导航 | `NavigationStarting` 只放行 `https://douyin.com` 与 `*.douyin.com` |
+| 新窗口 | `NewWindowRequested` 就地导航，不开新窗口 |
+| 宿主对象 / WebMessage | 关闭 |
+| DevTools、右键菜单 | 关闭 |
+| 权限请求 | 一律 `Deny` |
+| 下载 | 一律取消 |
+| 外部协议（`mailto:` 等） | 一律取消 |
+| 渲染进程崩溃 | `ProcessFailed` 视为致命，直接结束 |
+
+本机 HTTP 接口另外校验 `Sec-Fetch-Site`（见 `index.js`），不监听网络地址。
+
+---
+
+## 六个坑
+
+按踩到的顺序。**每一条都意味着「看起来只是小问题，实际整块功能不工作」**，清理代码时请不要顺手删掉下面这些参数。
+
+### 1. 走错重载，浏览器参数被静默忽略
+
+`--no-sandbox` 与 `--disable-gpu` 必须写在 `CoreWebView2EnvironmentOptions` 的**构造参数**里，通过 `CreateAsync(null, profile, options)` 传入。只写 `CreateAsync(null, profile)` 是两参数重载，**没有任何浏览器参数**。
+
+### 2. 渲染进程沙箱起不来 → 必须 `--no-sandbox`
+
+症状：导航永远失败，`NavigationCompleted` 报 `ConnectionAborted`，或 `ProcessFailed` 报 `RenderProcessExited`。控制器创建是成功的，所以很容易误判成网络问题。
+
+实测对照（同一台机器、同一个 profile、同一段代码）：
+
+| 浏览器参数 | 结果 |
+|---|---|
+| 默认 | `RenderProcessExited` ❌ |
+| `--no-sandbox` | 导航成功 ✅ |
+
+代价是渲染进程不再沙箱化。补偿手段是上面的导航白名单与全套禁用项；**没有这些白名单就不要开 `--no-sandbox`**。
+
+`ConnectionAborted` 和 `OperationCanceled` 只是「导航被新导航取代」，`NavigationCompleted` 里必须忽略它们，不能当致命错误 —— 否则点一次「刷新」就把面板打死。`test/StorageSmoke.cs` 之前一直红，就是漏了 `--no-sandbox`。
+
+### 3. 不要调用 `SetProcessDpiAwarenessContext`
+
+症状：`CreateCoreWebView2ControllerAsync` 稳定失败，`0x8000FFFF (E_UNEXPECTED)` 或 `0x800700AA (ERROR_BUSY)`。
+
+对照实验（同源码、同 profile，各 3 次）：
+
+| DPI 声明 | 结果 |
+|---|---|
+| `SetProcessDpiAwarenessContext(-4)` PerMonitorV2 | 3/3 失败 |
+| `SetProcessDpiAwarenessContext(-2)` System aware | 3/3 失败 |
+| **不调用** | 3/3 成功 |
+
+进程保持 DPI 不感知，坐标由 Windows 虚拟化 —— 所以渲染进程必须送 **CSS 像素**（`client.js` 的 `geometry()` 不做 `× devicePixelRatio`）。这两处是绑定的，改一处就要改另一处。
+
+### 4. 不能从工作区路径执行
+
+症状：从 `plugins\dsh-douyin\native\win-x64\` 启动，浏览器进程起不来；把**同一批文件**复制到 `%TEMP%` 或 `Documents` 根目录就正常。用一个没改过一行代码的探针 exe 复现过，确认与代码无关，是执行路径的问题。
+
+所以 `native-panel.js` 会先把 `DouyinView.exe` + 两个 DLL 暂存到：
+
+```
+%LOCALAPPDATA%\DeepSeekHarness\dsh-douyin\bin\
+```
+
+再从那里 spawn（按 size + mtime 判断是否需要重新拷贝）。**删掉这段暂存逻辑，插件从工作区路径执行时会直接不可用。**
+
+### 5. `geometry()` 的 DOM 遮挡检测会永久隐藏面板
+
+症状：工具条显示「已就绪」，下面一大块纯黑。看起来像渲染失败，其实是面板窗口 `visible=False`、尺寸 `2×2` —— **那块黑是 `.dy-stage` 自己的 `background: #000`**。
+
+原因是从 Electron `<webview>` 时代沿用的一段检测：
+
+```js
+if (points.some(([x, y]) => !el.contains(document.elementFromPoint(x, y)))) return [0, 0, 0, 0]
+```
+
+它判断舞台是否被别的 DOM 元素盖住。但面板是**独立 OS 窗口**，DOM 遮挡对它毫无意义；只要应用自己有覆盖层压在这个区域，就永久返回空尺寸，`Position()` 于是不断把窗口隐藏。
+
+已删除，只保留尺寸下限与 `document.hidden` 两个判断。
+
+**排查教训**：`PrintWindow` 能抓到完整画面，只说明「渲染成功」，不代表「屏幕可见」。判断可见性要看 `IsWindowVisible` + 真实尺寸。
+
+### 6. GPU 合成不呈现 → `--disable-gpu`
+
+症状：内容确实渲染出来了（窗口抓图能看到完整抖音），但屏幕上就是黑的。
+
+沙箱关闭后，GPU 合成器在某些环境里拿不到可呈现的表面。加上 `--disable-gpu` 改走软件合成即可。代价是视频解码更吃力，但面板本来就不追求性能。
+
+---
+
+## 其它平台后端（Electron `<webview>`）
+
+下面几节只适用于非 Windows 的 `FeedTab`。
+
+### 它是怎么挂上去的
 
 桌面版的 `<webview>` 不是随便能建的：主进程在 `will-attach-webview` 里只放行带合法租约的标签。
 
@@ -26,7 +201,7 @@ dom-ready（抖音文档就绪）→ 注入身份 + 播放器自适应脚本
 
 主进程在挂载时会把标签上的所有 webPreferences 重写一遍（`nodeIntegration:false`、`sandbox:true`、`webviewTag:false`…），所以 **`<webview useragent="…">` 会被清掉**，UA 只能在访客建立之后、首次导航之前用 `setUserAgent` 设到那个 webContents 上。
 
-## 为什么必须换 UA
+### 为什么必须换 UA
 
 抖音网页版会解析 UA。DSH 桌面版的 UA 里带着应用自己的产品标记：
 
@@ -51,7 +226,9 @@ const platform = /\(([^)]*)\)/.exec(base)?.[1]
 const agent = `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromium[1]} Safari/537.36`
 ```
 
-## 光有 UA 不够：还要改 Client Hints
+**Windows 后端不需要这一步**：WebView2 的默认 UA 本来就是干净的 Edge/Chrome，没有应用标记。
+
+### 光有 UA 不够：还要改 Client Hints
 
 `setUserAgent()` 只改 UA **字符串**。但 Chromium 还会通过 `navigator.userAgentData` 和 `Sec-CH-UA` 请求头报品牌，那里仍然是应用自己的名字。抖音读了照样当未知客户端。
 
@@ -72,15 +249,15 @@ if (window.__dshDouyinFit) { /* 已有的注入会自己重跑 */ return true }
 
 `dom-ready` 会多次触发，不这样做就会叠加多份定时器。
 
-## 播放器自适应
+### 播放器自适应
 
 面板比桌面窗口窄，抖音播放器的固定尺寸包装层会把视频裁掉。插件对 `<video>` 往上最多 8 层祖先加 `max-width/max-height: 100%`，并给视频设 `object-fit: contain`。只在 0 / 600 / 1800 / 4500ms 各做一次，不挂 MutationObserver —— 每 mutation 扫全文档实测会让播放变卡。
 
-## 弹窗就地导航
+### 弹窗就地导航
 
 抖音点视频会尝试 `window.open`，应用窗口统一 deny。插件订阅 `bridge.onOpenRequested(lease, url)`，把 URL 接过来在同一个 webview 里 `loadURL`。**没有这条链路的话，点视频毫无反应。**
 
-## 状态行
+### 状态行
 
 | 文案 | 触发 |
 |---|---|
@@ -92,7 +269,21 @@ if (window.__dshDouyinFit) { /* 已有的注入会自己重跑 */ return true }
 
 那次 9 秒探测**只读数字，不重载**。这是一个浏览器视图，浏览器不会自己刷新。
 
+Windows 后端的状态行更简单：`正在打开…` / `已就绪` / `没加载起来 · <原因>`，工具条只有一个按钮（刷新，失败时变重试）。
+
+---
+
 ## 会话与登录态
+
+两条后端完全不同，不要混起来看。
+
+### Windows：磁盘 profile
+
+固定路径 `%LOCALAPPDATA%\DeepSeekHarness\dsh-douyin\WebView2`，所有面板共用一份。重启后仍在，由 `test/smoke-storage.ps1` 的跨进程 cookie 测试守着。
+
+这是原生后端存在的唯一理由。
+
+### 其它平台：内存分区
 
 `acquire('dsh-douyin-feed')` 的入参是一个存储身份字符串，宿主据此派生分区：
 
@@ -102,20 +293,42 @@ partition = `dsh-sidebar-browser-${randomUUID()}`   // 没有 persist: 前缀
 
 - 同一进程内同一身份 → 同一分区，所以**反复开关面板不会掉登录**。
 - **没有 `persist:` 前缀 = 内存分区**，应用重启即空。磁盘上的 `%APPDATA%\@deepseek-ai\dsh-desktop\Partitions\` 里只有应用自己的 `dsh-platform-…`，找不到任何 `dsh-sidebar-browser-*`。
-- `sessionid` 一类是 httpOnly，页面 JS 读不到；`session` 对象在主进程，Host 子进程也够不着。所以插件既不能持久化、也不能跨端同步网页登录态。
+- `sessionid` 一类是 httpOnly，页面 JS 读不到；`session` 对象在主进程，Host 子进程也够不着。所以这条路径既不能持久化、也不能跨端同步网页登录态。
+
+#### 供桌面宿主维护者参考（仅 Electron 路径）
+
+Windows 已经有原生后端解决持久化，这一节只为其它平台的 `<webview>` 路径保留。
+
+[宿主改动示例](dsh-desktop-douyin-session.patch) 针对本机桌面构建产物 `lib/main.js`，用于说明改动位置。在 `DesktopBrowserGuests.acquire()` 中为 `dsh-douyin-feed` 选择固定的 `persist:dsh-douyin-feed` 分区。租约仍然每次单独签发，挂载时仍要校验所有者和分区。该示例按 Electron 用户数据目录保存一份抖音会话，同一目录内共享这份会话。面向多个插件或多个账户发布时，可由宿主提供按插件与用户配置隔离的持久会话接口。
+
+验收应使用包含该能力的桌面构建。在面板扫码并保存，正常退出整个应用，重新启动并打开面板，检查抖音是否识别该账号。退出抖音账号后再重启，应保持退出状态。网站自身的有效期和重新验证要求仍然适用。
+
+### 验收（Windows）
+
+1. 打开面板，扫码登录
+2. **完整退出 DSH**（不是关面板）
+3. 重新启动，打开面板 —— 应仍是登录态
+4. 在面板里退出抖音账号，再完整重启 —— 应保持退出
+
+网站自身的有效期与二次验证要求仍然适用。
+
+---
 
 ## 边界
 
 - **拿不到 AI**：`ctx.llm` 在 Host 侧 ACP 作用域，browser 插件 inject 不到；`ctx.sessions` 只有读接口，没有发消息的写接口。
 - **`video text` 不可用**：任意视频都返回 `err_no=28001007`，别围绕它做功能。
 - **CLI 与网页是两套凭据**：CLI 是 OAuth token（注册表，约 6 小时续一次，调用时自动续期）；网页是 cookie。二者无法互换。
-- **离开面板会重新加载**：释放访客后回来要重新挂载（几秒），换来的是不在后台常驻 Chromium。
+- **离开面板会释放**：Windows 结束后端进程，其它平台释放访客；回来都要重新挂载（几秒），换来的是不在后台常驻一个浏览器。
 - **网页里的互动是抖音自己的**：插件不提供入口，也不代理这些动作。
-- **本机接口**：`/douyin-plugin/api/*` 只接受同源请求（`Sec-Fetch-Site`），不监听网络地址；`open-external` 只放行 `douyin.com` 的 https 地址。
-- **登录二维码属于抖音**：在访客里点「登录」就是抖音自己的弹窗，插件不介入。
+- **本机接口**：`/douyin-plugin/api/*` 只接受同源请求（`Sec-Fetch-Site`），不监听网络地址。
+- **登录二维码属于抖音**：在面板里点「登录」就是抖音自己的弹窗，插件不介入。
+- **面板会盖住宿主自己的弹层**：它是一个独立 OS 窗口，层级高于页面内的任何东西。应用内弹窗/下拉出现时不会自动避让。
 
 ## 已知限制
 
-- 内嵌播放要用桌面版（Electron 的 `webview` 与 `dshDesktop.browser` 租约）。纯网页版没有这套通道，面板会显示「这个环境不能内嵌抖音」，只留「在浏览器打开」。
-- 打开面板会落在「精选」：这是抖音自己的前端路由（根域名默认进精选），HTTP 层没有任何重定向。插件不强制跳转。
-- 抖音在访客里 `window.open` 的链接会被主进程拦下，再由插件就地导航（不会开新窗口，也不会劫持应用窗口）。
+- **Windows 后端只在 Windows x64 / ARM64 可用**，其它平台走 `<webview>`，登录态不落盘。纯网页版两条都用不了，面板显示「这个环境不能内嵌抖音」。
+- **打开面板会落在「精选」**：这是抖音自己的前端路由（根域名默认进精选），HTTP 层没有任何重定向。插件不强制跳转。
+- **`window.open` 在访客里会被就地处理**：不开新窗口，也不劫持应用窗口。
+- **`--no-sandbox` 是降级**：渲染进程不再沙箱化，靠导航白名单与全套禁用项兜底。若能在目标环境里让沙箱正常起来，应当移除这个参数。
+- **宿主窗口最小化时面板不可见**：按设计如此。定位相关的排查务必先还原窗口，否则量到的客户区是空的。

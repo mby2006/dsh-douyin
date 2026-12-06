@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-douyin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Douyin in the DSH main area: a real Chromium guest renders the live Douyin web page, with a reload control and an open-in-system-browser escape hatch.",
+  "description": "Douyin in the DSH main area: a persistent WebView2 profile on Windows renders the live Douyin web page, with an in-panel reload control.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -12,6 +12,8 @@
   },
   "files": [
     "index.js",
+    "native-panel.js",
+    "native",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",

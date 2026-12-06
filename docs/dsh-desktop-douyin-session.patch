@@ -1,0 +1,13 @@
+--- a/lib/main.js
++++ b/lib/main.js
+@@ -18107,7 +18107,9 @@
+ 		if (typeof workspace !== "string" || workspace.length === 0 || workspace.length > 4096) throw new Error("desktop browser: a workspace storage identity is required");
+ 		let partition = this.partitions.get(workspace);
+ 		if (partition === void 0) {
+-			partition = `dsh-sidebar-browser-${randomUUID()}`;
++			partition = workspace === "dsh-douyin-feed"
++				? "persist:dsh-douyin-feed"
++				: `dsh-sidebar-browser-${randomUUID()}`;
+ 			this.configureSession(session.fromPartition(partition));
+ 			this.partitions.set(workspace, partition);
+ 		}

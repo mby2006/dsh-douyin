@@ -39,6 +39,9 @@ const foreign = await call('/douyin-plugin/api/status', { 'sec-fetch-site': 'cro
 if (foreign.status !== 403) throw new Error(`foreign request allowed: ${foreign.status}`)
 console.log('cross-site guard OK')
 
+const external = await call('/douyin-plugin/api/open-external')
+if (external.status !== 404) throw new Error('external browser route is still registered')
+
 const sameOrigin = await call('/douyin-plugin/api/status', { 'sec-fetch-site': 'same-origin' })
 if (sameOrigin.status !== 200) throw new Error('same-origin request rejected')
 const status = JSON.parse(sameOrigin.body)
@@ -79,14 +82,6 @@ for (const gone of ['login-begin', 'login-complete', 'qr', 'favorites', 'works',
   if (removed.status !== 404) throw new Error(`${gone} is still routed: ${removed.status}`)
 }
 console.log('removed routes OK')
-
-// The system-browser route must refuse everything that is not a Douyin https URL,
-// so a crafted page cannot make the Host launch arbitrary programs.
-for (const target of ['https://evil.example/x', 'file:///C:/Windows/System32/cmd.exe', 'https://douyin.com.evil.example/', '']) {
-  const refused = await call(`/douyin-plugin/api/open-external?url=${encodeURIComponent(target)}`)
-  if (refused.status !== 400) throw new Error(`open-external accepted ${JSON.stringify(target)}: ${refused.status}`)
-}
-console.log('open-external guard OK')
 
 // 19-digit ids must survive as strings; counters must stay numeric.
 const raw = '{"ok":true,"data":{"item_list":[{"item_id":7300000000000000001,"digg_count":12345}]}}'

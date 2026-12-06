@@ -22,9 +22,6 @@ window.__ModuleLoader__.load({
     const NS = 'douyin'
     /** The id shared by the sidebar entry and the main panel it opens. */
     const PANEL_ID = 'douyin'
-    /** Host API base, served by this bundle's Host half. */
-    const API = '/douyin-plugin/api'
-
     /**
      * Where the panel opens, and where its reload control goes.
      *
@@ -55,12 +52,10 @@ window.__ModuleLoader__.load({
       feedHintsRefused: '客户端特征没改掉，抖音可能拒绝出流',
       feedFailed: '没加载起来',
       feedReload: '刷新',
-      feedBrowser: '在浏览器打开',
       feedRetry: '重试',
       feedUnsupported: '这个环境不能内嵌抖音',
-      feedUnsupportedBody: '内嵌播放要用桌面版的 Chromium 容器（Electron webview）。网页版里请用「在浏览器打开」。',
-      feedFailedBody: '抖音页面没有加载起来。可以重试一次，或者在系统浏览器里打开。',
-      retry: '重试',
+      feedUnsupportedBody: '请在 DeepSeek Harness 桌面版主窗口打开抖音面板。',
+      feedFailedBody: '请检查网络连接后重试。',
     }
 
     const EN = {
@@ -74,12 +69,10 @@ window.__ModuleLoader__.load({
       feedHintsRefused: 'Client hints were not replaced; Douyin may refuse the feed',
       feedFailed: 'Did not load',
       feedReload: 'Reload',
-      feedBrowser: 'Open in browser',
       feedRetry: 'Retry',
       feedUnsupported: 'This environment cannot embed Douyin',
-      feedUnsupportedBody: 'Embedding needs the desktop Chromium container (Electron webview). In the web build, use "Open in browser".',
-      feedFailedBody: 'The Douyin page did not load. Retry once, or open it in the system browser.',
-      retry: 'Retry',
+      feedUnsupportedBody: 'Open the Douyin panel in the DeepSeek Harness desktop window.',
+      feedFailedBody: 'Check your network connection and try again.',
     }
 
     const CSS = `
@@ -109,40 +102,10 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
   justify-content: center; gap: 12px; padding: 28px; text-align: center; background: var(--dsw-alias-bg-layer-1); }
 .dy-fallback h3 { margin: 0; font-size: 15px; font-weight: 600; }
 .dy-fallback p { margin: 0; max-width: 460px; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; }
-.dy-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .dy-cta { appearance: none; border: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 500; height: 32px; padding: 0 16px;
   color: var(--dsw-alias-label-primary-foreground); background: var(--dsw-alias-button-primary-fill); border-radius: var(--dsw-radius-md, 8px); }
-.dy-ghost { appearance: none; cursor: pointer; font: inherit; font-size: 13px; height: 32px; padding: 0 14px; color: var(--dsw-alias-label-primary);
-  background: transparent; border: 1px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md, 8px); }
-.dy-cta:focus-visible, .dy-ghost:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.dy-cta:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
 `
-
-    // ─── helpers ────────────────────────────────────────────────────────────
-
-    /**
-     * Read this bundle's Host API.
-     * @param {string} path - path after the API base.
-     * @returns {Promise<any>} the JSON body, or a failure envelope.
-     */
-    async function callApi(path) {
-      try {
-        const response = await fetch(API + path, { headers: { accept: 'application/json' }, cache: 'no-store' })
-        return await response.json()
-      } catch (error) {
-        return { ok: false, error: { code: 'NETWORK', message: String(error && error.message ? error.message : error) } }
-      }
-    }
-
-    /**
-     * A stable, human readable failure line.
-     * @param {any} error - CLI error envelope.
-     * @returns {string} text.
-     */
-    function describeError(error) {
-      if (!error) return ''
-      if (typeof error === 'string') return error
-      return String(error.message ?? error.code ?? JSON.stringify(error))
-    }
 
     // ─── guest identity ─────────────────────────────────────────────────────
 
@@ -253,10 +216,10 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
      * over `dshDesktop.browser`, mount a `<webview>` on `about:blank#<lease>`,
      * and only then navigate. The shell rewrites every webview preference at
      * attach time, so the agent is set on the live guest as well as on the tag.
-     * @param {{ t: any, actions: any }} props - props.
+     * @param {{ t: any }} props - props.
      * @returns {any} the panel body.
      */
-    function FeedTab({ t, actions }) {
+    function FeedTab({ t }) {
       const hostRef = useRef(null)
       const guestRef = useRef(null)
       const readyRef = useRef(false)
@@ -456,10 +419,6 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
         // eslint-disable-next-line react-hooks/exhaustive-deps
       }, [attempt, navigate, probe, probeIdentity, run])
 
-      const openBrowser = useCallback(() => {
-        void actions.openExternal(HOME_URL)
-      }, [actions])
-
       /**
        * Hand keyboard focus back to the guest.
        *
@@ -506,14 +465,9 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           h('h3', null, phase === 'unsupported' ? t('feedUnsupported') : t('feedFailed')),
           h('p', null, phase === 'unsupported' ? t('feedUnsupportedBody') : t('feedFailedBody')),
           detail ? h('p', null, detail) : null,
-          h(
-            'div',
-            { className: 'dy-row' },
-            phase === 'failed'
-              ? h('button', { className: 'dy-cta', type: 'button', onClick: () => setAttempt((n) => n + 1) }, t('feedRetry'))
-              : null,
-            h('button', { className: 'dy-ghost', type: 'button', onClick: openBrowser }, t('feedBrowser')),
-          ),
+          phase === 'failed'
+            ? h('button', { className: 'dy-cta', type: 'button', onClick: () => setAttempt((n) => n + 1) }, t('feedRetry'))
+            : null,
         )
         : null
 
@@ -542,7 +496,6 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
               focusGuest()
             },
           }, t('feedReload')),
-          h('button', { className: 'dy-mini', type: 'button', onClick: openBrowser }, t('feedBrowser')),
         ),
         h(
           'div',
@@ -552,16 +505,128 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       )
     }
 
+    // Windows uses the WebView2 profile owned by the installed plugin. Only
+    // geometry and lifecycle commands travel through the Host.
+    function WindowsFeed({ t }) {
+      const stage = useRef(null)
+      const reload = useRef(null)
+      const [phase, setPhase] = useState('opening')
+      const [error, setError] = useState('')
+      const [attempt, setAttempt] = useState(0)
+
+      useEffect(() => {
+        const id = crypto.randomUUID()
+        const title = 'DSH Douyin ' + id
+        const previousTitle = document.title
+        let disposed = false
+        let timer
+        let pendingReload = false
+        let lastGeometry = ''
+        let lastUpdate = 0
+        let state = 'opening'
+        const restoreTitle = () => {
+          if (document.title === title) document.title = previousTitle
+        }
+        async function request(action, bounds) {
+          const response = await fetch('/douyin-plugin/api/panel', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-dsh-douyin': 'panel' },
+            body: JSON.stringify({ id, action, bounds }),
+            keepalive: action === 'close',
+          })
+          const data = await response.json()
+          if (!response.ok || !data.ok) throw new Error(data.error || response.statusText)
+          return data.state
+        }
+        // CSS pixels, not device pixels: the native process is deliberately DPI
+        // unaware, so Windows virtualises its coordinates and a virtual pixel equals
+        // one of these. Sending device pixels would misplace the window on any
+        // display that is not at 100% scaling.
+        function geometry() {
+          const el = stage.current
+          if (!el || document.hidden) return [0, 0, 0, 0]
+          const rect = el.getBoundingClientRect()
+          const left = Math.max(0, rect.left), top = Math.max(0, rect.top)
+          const right = Math.min(innerWidth, rect.right), bottom = Math.min(innerHeight, rect.bottom)
+          if (right - left < 3 || bottom - top < 3) return [0, 0, 0, 0]
+          // Deliberately no elementFromPoint occlusion test: the panel is a real OS
+          // window layered above the page, so DOM hit testing says nothing about
+          // whether it is visible. Testing it made any app level overlay that covers
+          // the stage report empty bounds, which hid the panel permanently.
+          return [left, top, right - left, bottom - top].map(n => Math.round(n))
+        }
+        async function tick(first) {
+          try {
+            if (first) state = await request('open')
+            if (!disposed && pendingReload) {
+              pendingReload = false
+              await request('reload')
+            }
+            if (!disposed) {
+              const bounds = geometry()
+              const key = bounds.join(',')
+              if (state !== 'ready' || key !== lastGeometry || Date.now() - lastUpdate > 5000) {
+                state = await request('layout', bounds)
+                lastGeometry = key
+                lastUpdate = Date.now()
+              }
+            }
+            if (disposed) return
+            if (state !== 'opening') restoreTitle()
+            setPhase(state === 'ready' ? 'ready' : 'opening')
+            timer = setTimeout(() => tick(false), 180)
+          } catch (cause) {
+            if (disposed) return
+            restoreTitle()
+            setError(String(cause.message || cause))
+            setPhase('failed')
+            void request('close').catch(() => {})
+          } finally {
+            if (disposed && first) void request('close').catch(() => {})
+          }
+        }
+        setPhase('opening')
+        setError('')
+        document.title = title
+        reload.current = () => { pendingReload = true }
+        void tick(true)
+        const leave = () => {
+          disposed = true
+          clearTimeout(timer)
+          reload.current = null
+          restoreTitle()
+          void request('close').catch(() => {})
+        }
+        window.addEventListener('pagehide', leave)
+        return () => {
+          window.removeEventListener('pagehide', leave)
+          leave()
+        }
+      }, [attempt])
+
+      return h('div', { className: 'dy-root' },
+        h('style', null, CSS),
+        h('div', { className: 'dy-bar' },
+          h('span', { className: 'dy-state', role: 'status', title: error },
+            phase === 'failed' ? t('feedFailed') + ' · ' + error : t(phase === 'ready' ? 'feedReady' : 'feedOpening')),
+          h('span', { className: 'dy-spacer' }),
+          h('button', { type: 'button', className: 'dy-mini', disabled: phase === 'opening',
+            onClick: () => phase === 'failed' ? setAttempt(n => n + 1) : reload.current?.() },
+            t(phase === 'failed' ? 'feedRetry' : 'feedReload'))),
+        h('div', { className: 'dy-stage', ref: stage }))
+    }
+
     // ─── page ───────────────────────────────────────────────────────────────
 
     /**
      * The panel behind the sidebar entry.
-     * @param {{ t: any, actions: any }} props - injected face.
+     * @param {{ t: any }} props - injected face.
      * @returns {any} the page.
      */
     function DouyinPage(props) {
       const { t } = props
-      return h(FeedTab, { t, actions: props.actions })
+      const windows = window.dshDesktop?.browser && /^Win/i.test(navigator.platform || '')
+      return h(windows ? WindowsFeed : FeedTab, { t })
     }
 
     /**
@@ -585,8 +650,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       inject: ['slots', 'locale'],
 
       /**
-       * Contribute the sidebar entry, the page it opens, and the actions the
-       * page calls.
+       * Register the sidebar entry and its main panel.
        * @param {any} ctx - the browser plugin context.
        */
       apply(ctx) {
@@ -606,21 +670,6 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           // The inline Chinese dictionary keeps the page usable.
         }
 
-        const actions = {
-          /**
-           * Hand a Douyin page to the desktop's default browser. The application
-           * window denies `window.open`, so the Host launches it instead.
-           * @param {string} url - an https URL on douyin.com.
-           * @returns {Promise<{ ok: boolean, message: string }>} outcome for the page.
-           */
-          async openExternal(url) {
-            const result = await callApi(`/open-external?url=${encodeURIComponent(url)}`)
-            return result?.ok === true
-              ? { ok: true, message: '' }
-              : { ok: false, message: describeError(result?.error) || translate('retry') }
-          },
-        }
-
         ctx.effect(
           () => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
             name: 'sidebar.panellist',
@@ -635,7 +684,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           () => ctx.slots.inject('main', () => ctx.slots.register({
             name: 'main',
             key: PANEL_ID,
-            inject: () => ({ t: translate, actions }),
+            inject: () => ({ t: translate }),
           }, DouyinPage)),
           'dsh-douyin: main panel',
         )
