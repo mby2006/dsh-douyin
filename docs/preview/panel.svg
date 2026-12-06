@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" role="img" aria-label="面板布局示意">
+  <rect width="960" height="600" fill="#eef1f5"/>
+
+  <!-- 应用窗口 -->
+  <rect x="40" y="40" width="880" height="520" rx="12" fill="#ffffff" stroke="#d4dae2"/>
+
+  <!-- 标题栏 -->
+  <path d="M40 52 a12 12 0 0 1 12 -12 h856 a12 12 0 0 1 12 12 v28 h-880 z" fill="#f7f9fb"/>
+  <circle cx="68" cy="60" r="4.5" fill="#c6cfda"/>
+  <circle cx="84" cy="60" r="4.5" fill="#c6cfda"/>
+  <circle cx="100" cy="60" r="4.5" fill="#c6cfda"/>
+  <rect x="360" y="52" width="240" height="16" rx="8" fill="#e4e9f0"/>
+
+  <!-- 左侧栏 -->
+  <rect x="41" y="80" width="88" height="479" fill="#f7f9fb"/>
+  <rect x="56" y="100" width="56" height="14" rx="7" fill="#e4e9f0"/>
+  <rect x="56" y="128" width="56" height="14" rx="7" fill="#e4e9f0"/>
+  <rect x="52" y="156" width="64" height="34" rx="9" fill="#ffe4ef" stroke="#f472b6" stroke-width="1.5"/>
+  <path d="M70 165 l0 16 l13 -8 z" fill="#f472b6"/>
+  <rect x="82" y="169" width="24" height="8" rx="4" fill="#f472b6" opacity="0.5"/>
+
+  <!-- 主区域：工具条 -->
+  <rect x="129" y="80" width="790" height="46" fill="#ffffff"/>
+  <line x1="129" y1="126" x2="919" y2="126" stroke="#e8edf3"/>
+  <circle cx="153" cy="103" r="4" fill="#22c55e"/>
+  <rect x="164" y="97" width="52" height="12" rx="6" fill="#e4e9f0"/>
+  <rect x="838" y="93" width="60" height="24" rx="7" fill="#f1f5fa" stroke="#d4dae2"/>
+  <rect x="850" y="101" width="36" height="8" rx="4" fill="#b9c4d2"/>
+
+  <!-- 主区域：抖音内容示意 -->
+  <rect x="129" y="126" width="790" height="433" fill="#0f0f13"/>
+  <rect x="157" y="150" width="120" height="10" rx="5" fill="#ffffff" opacity="0.14"/>
+  <rect x="157" y="172" width="72" height="8" rx="4" fill="#ffffff" opacity="0.08"/>
+
+  <g fill="#ffffff" opacity="0.06">
+    <rect x="157" y="200" width="228" height="160" rx="10"/>
+    <rect x="409" y="200" width="228" height="160" rx="10"/>
+    <rect x="661" y="200" width="228" height="160" rx="10"/>
+    <rect x="157" y="382" width="228" height="150" rx="10"/>
+    <rect x="409" y="382" width="228" height="150" rx="10"/>
+    <rect x="661" y="382" width="228" height="150" rx="10"/>
+  </g>
+  <g fill="#ffffff" opacity="0.22">
+    <path d="M255 264 l0 34 l28 -17 z"/>
+    <path d="M507 264 l0 34 l28 -17 z"/>
+    <path d="M759 264 l0 34 l28 -17 z"/>
+    <path d="M255 441 l0 34 l28 -17 z"/>
+    <path d="M507 441 l0 34 l28 -17 z"/>
+    <path d="M759 441 l0 34 l28 -17 z"/>
+  </g>
+
+  <!-- 标注 -->
+  <text x="129" y="588" font-family="Segoe UI, Microsoft YaHei, Helvetica, Arial, sans-serif" font-size="13" fill="#7c8798">
+    工具条：状态行 + 刷新 · 内容区：独立的 WebView2 窗口，覆盖在 .dy-stage 上
+  </text>
+</svg>
