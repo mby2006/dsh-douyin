@@ -2,6 +2,6 @@ url: https://github.com/mby2006/dsh-douyin
 name: mby2006/dsh-douyin
 category: browser
 description:
-  en: Embeds the Douyin web page in the DSH main area as a separate WebView2 window on Windows, keeping its profile on disk so the login survives a restart.
-  zh: 在 DSH 主区域以独立 WebView2 窗口内嵌抖音网页版，profile 落盘，重启后登录态仍在。
-tarball: https://github.com/mby2006/dsh-douyin/releases/download/v0.2.1/dsh-douyin-webview-0.2.1.tgz
+  en: Embeds the Douyin web page in the DSH main area. On Windows, switching back restores the open page without reloading, and the login survives a restart.
+  zh: 在 DSH 主区域内嵌抖音网页版；Windows 桌面版切回时不重载页面，重启后仍可保留登录态。
+tarball: https://github.com/mby2006/dsh-douyin/releases/download/v0.2.2/dsh-douyin-webview-0.2.2.tgz

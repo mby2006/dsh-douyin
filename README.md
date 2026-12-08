@@ -120,7 +120,7 @@ dsh plugin --profile desktop add dsh-douyin-webview
 
 发布版本见 [npm 包页](https://www.npmjs.com/package/dsh-douyin-webview)。包内已含 `native/win-x64/` 的可执行文件与两个 DLL。
 
-**要使用 Windows 续看修复，请从 GitHub 安装最新源码**。该修复已合入 `master`；下面链接的 `v0.2.1` Release 预构建包早于这次修复，不包含它：
+**从 GitHub 安装最新源码**：
 
 ```sh
 dsh plugin --profile desktop add github:mby2006/dsh-douyin
@@ -128,16 +128,16 @@ dsh plugin --profile desktop add github:mby2006/dsh-douyin
 
 仓库里已经带了 `native/win-x64/` 的可执行文件与两个 DLL，**不需要本地编译**。首次安装若提示 `allowBuilds` 授权，按提示重试即可。
 
-**或安装 `v0.2.1` Release 预构建包**（固定版本，不必克隆仓库）：
+**或安装 `v0.2.2` Release 预构建包**（包含 Windows 切回续看的修复，不必克隆或编译）：
 
 ```sh
-dsh plugin --profile desktop add "https://github.com/mby2006/dsh-douyin/releases/download/v0.2.1/dsh-douyin-webview-0.2.1.tgz"
+dsh plugin --profile desktop add "https://github.com/mby2006/dsh-douyin/releases/download/v0.2.2/dsh-douyin-webview-0.2.2.tgz"
 ```
 
-也可以先下载 [dsh-douyin-webview-0.2.1.tgz](https://github.com/mby2006/dsh-douyin/releases/download/v0.2.1/dsh-douyin-webview-0.2.1.tgz)，再从本地装：
+也可以先下载 [dsh-douyin-webview-0.2.2.tgz](https://github.com/mby2006/dsh-douyin/releases/download/v0.2.2/dsh-douyin-webview-0.2.2.tgz)，再从本地装：
 
 ```sh
-dsh plugin --profile desktop add ./dsh-douyin-webview-0.2.1.tgz
+dsh plugin --profile desktop add ./dsh-douyin-webview-0.2.2.tgz
 ```
 
 **本地开发**用软链接，改代码不需要重新安装：
