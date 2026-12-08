@@ -5,7 +5,7 @@
 <h1 align="center">dsh-douyin</h1>
 
 <p align="center">
-  <em>DSH Web UI plugin · 抖音面板 —— 桌面版用独立 WebView2 进程内嵌抖音网页版，登录态落盘、重启不掉。</em>
+  <em>DeepSeek Harness 抖音面板：Windows 桌面版切回可续看，登录态在重启后保留。</em>
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
   <img src="https://img.shields.io/badge/C%23-.NET-512BD4?logo=dotnet&logoColor=fff" alt="C#">
 </p>
 
-为 [DeepSeek Harness](https://www.deepseek.com/harness/) 打造的**抖音内嵌插件**：点左栏「抖音」，**主区域就是一个抖音网页视图**，页面、导航、搜索、播放器全是抖音自己的样子，可以正常刷；切回左边，会话和正在运行的任务照常继续。
+为 [DeepSeek Harness](https://www.deepseek.com/harness/) 打造的抖音内嵌插件。点左栏「抖音」即可在主区域使用抖音网页版。Windows 桌面版切到工作区或会话时会隐藏抖音视图，切回后显示原页面，而不是重新打开首页；会话和正在运行的任务照常继续。见[续看与验证](#windows-续看与验证)。
 
 插件**不改页面结构**，也不碰抖音的任何一条接口。它只做页面自己做不到的事：在 Windows 上把抖音放进一个**真正独立、profile 落在磁盘**的浏览器进程里 —— 所以**扫码一次，重启 DSH 仍在登录态**。
 
@@ -65,10 +65,11 @@
 
 同一份界面代码，按平台挑后端：
 
-| 平台 | 后端 | 登录态 | 页面处理 |
+| 平台 | 后端 | 切回抖音 | DSH 重启后的登录态 |
 |---|---|---|---|
-| **Windows 桌面版** | 独立 WebView2 进程 `native/win-x64/DouyinView.exe` | 磁盘 profile，**重启仍在** | 不需要任何注入 |
-| 其它平台 | Electron `<webview>` 访客 | 内存分区，重启即掉 | 改 UA / Client Hints、播放器自适应 |
+| **Windows 桌面版** | 独立 WebView2 进程 `native/win-x64/DouyinView.exe` | 复用原页面，不重载 | 保留 |
+| 其它桌面平台 | Electron `<webview>` 访客 | 重新打开页面 | 不保留 |
+| 纯网页版 | 不支持内嵌抖音 | — | — |
 
 切换逻辑在 `client.js` 的 `DouyinPage`：
 
@@ -103,7 +104,7 @@ return windows ? h(WindowsFeed, { t, panel }) : h(FeedTab, { t })
 - **切回续看（Windows）**：切到工作区时隐藏抖音，切回时显示原来的 WebView2，不重载页面。后台静音并尝试挂起，实际播放进度仍受抖音和 WebView2 控制。
 - **登录态留存**：Windows 上 profile 落盘，扫码一次重启仍在；退出抖音账号后重启也保持退出。
 - **窗口跟随宿主**：面板是宿主的附属窗口，跟随其 Z 序，宿主最小化时一起隐藏，不进任务栏和 Alt+Tab。
-- **原地刷新**：工具条一个按钮，重新导航回首页；失败时变「重试」。
+- **手动刷新**：工具条的「刷新」会重新打开抖音首页；失败时按钮变为「重试」。
 - **收紧的出口**：导航只放行 `douyin.com` 与 `*.douyin.com`，DevTools / 右键菜单 / 权限请求 / 下载 / 外部协议全部关闭。
 - **中英双语**：走 DSH 的 locale 服务，绑定失败回落内置中文。
 
@@ -111,15 +112,15 @@ return windows ? h(WindowsFeed, { t, panel }) : h(FeedTab, { t })
 
 ## 安装
 
-**从 npm 安装**（推荐：不必克隆仓库，走 npm 的 CDN 与国内镜像）：
+**从 npm 安装已发布版本**（不必克隆仓库）：
 
 ```sh
 dsh plugin --profile desktop add dsh-douyin-webview
 ```
 
-包页：[npmjs.com/package/dsh-douyin-webview](https://www.npmjs.com/package/dsh-douyin-webview)，当前版本 `0.2.1`。包内已含 `native/win-x64/` 的可执行文件与两个 DLL。
+发布版本见 [npm 包页](https://www.npmjs.com/package/dsh-douyin-webview)。包内已含 `native/win-x64/` 的可执行文件与两个 DLL。
 
-**或从 GitHub 装源码**：
+**要使用 Windows 续看修复，请从 GitHub 安装最新源码**。该修复已合入 `master`；下面链接的 `v0.2.1` Release 预构建包早于这次修复，不包含它：
 
 ```sh
 dsh plugin --profile desktop add github:mby2006/dsh-douyin
@@ -127,7 +128,7 @@ dsh plugin --profile desktop add github:mby2006/dsh-douyin
 
 仓库里已经带了 `native/win-x64/` 的可执行文件与两个 DLL，**不需要本地编译**。首次安装若提示 `allowBuilds` 授权，按提示重试即可。
 
-**或用预构建包**（不必克隆整个仓库）—— 直接给 Release 地址，装的就是带上一次修复的版本：
+**或安装 `v0.2.1` Release 预构建包**（固定版本，不必克隆仓库）：
 
 ```sh
 dsh plugin --profile desktop add "https://github.com/mby2006/dsh-douyin/releases/download/v0.2.1/dsh-douyin-webview-0.2.1.tgz"
@@ -157,9 +158,9 @@ dsh plugin --profile desktop add ./dsh-douyin-webview-0.2.1.tgz
 
 | 改了什么 | 怎么生效 |
 |---|---|
-| `client.js`、`locale/*.json` | 刷新页面（Ctrl+R） |
-| `index.js`、`native-panel.js`（Host 半边） | 必须重启应用 |
-| `native/win-x64/*.exe` / `*.dll` | 关闭再打开面板即可 |
+| `client.js`、`locale/*.json` | 重启打包版 DSH，重新加载插件资源 |
+| `index.js`、`native-panel.js`（Host 半边） | 重启 DSH |
+| `native/win-x64/*.exe` / `*.dll` | 完全退出并重启 DSH，再打开抖音。切到工作区不会结束原生进程。 |
 | `native/DouyinView.cs` | 需要重新编译，见「自检与编译」 |
 
 首次打开面板时，插件会把可执行文件和两个 DLL 暂存到：
@@ -179,6 +180,18 @@ dsh plugin --profile desktop add ./dsh-douyin-webview-0.2.1.tgz
 已就绪                 页面导航成功
 没加载起来 · <原因>     失败，按钮变「重试」
 ```
+
+### Windows 续看与验证
+
+不需要开启额外设置。安装包含修复的版本后，完全退出并重新打开 DSH 一次，再按下面的步骤验证：
+
+1. 点左栏「抖音」，打开一个具体视频，在容易辨认的时间点暂停。
+2. 切到工作区或会话，确认抖音窗口已隐藏、不挡住输入区。
+3. 切回「抖音」，确认还是同一个视频和暂停位置，没有跳到首页。分别试一次快速切回和一次等待两分钟以上再切回。
+
+续看只在同一个 DSH 窗口内有效。切走后插件会静音并尝试挂起网页，但正在播放的视频不保证停在同一秒。手动点插件的「刷新」、刷新 DSH 页面或重启 DSH，都不属于续看；重启后 Windows 可以保留登录态，但不会恢复上一个视频。如果切回仍跳首页，先确认装的不是旧 Release，再完整重启 DSH 复测。
+
+### Windows 面板协议
 
 Host 侧协议（`POST /douyin-plugin/api/panel`，要求 `x-dsh-douyin: panel`）：
 
@@ -213,7 +226,8 @@ dsh-douyin/
 │   ├── preview/panel.svg     面板布局示意
 │   └── dsh-desktop-douyin-session.patch   宿主侧持久分区改动示例（仅 Electron 路径）
 ├── test/
-│   ├── smoke-client.mjs      界面半边自检
+│   ├── smoke-client.mjs      Electron 访客与纯 Web 路径
+│   ├── smoke-windows.mjs     Windows 面板切换、续租与清理
 │   ├── smoke-host.mjs        Host 半边自检
 │   ├── StorageSmoke.cs       profile 落盘的跨进程验证
 │   └── smoke-storage.ps1     上一项的驱动脚本
@@ -252,10 +266,9 @@ dsh-douyin/
 **跟随布局：**
 
 ```text
-dy-stage 尺寸变化? ──是──> 送 [x, y, w, h]（CSS 像素）
-        │否                    └─> ClientToScreen → SetWindowPos → 调整控制器 Bounds
-        └─> 每 5 秒兜底重发一次
-bounds 为空 / 页面不可见 ──> 隐藏窗口
+面板可见 → 尺寸变化时更新 CSS 像素坐标；坐标未变时约每 5 秒发一次心跳
+切到工作区 → 发送零尺寸布局，隐藏原生窗口；后台约每 15 秒发送一次心跳
+切回抖音 → 对同一个 WebView2 发送新的窗口尺寸，不导航
 ```
 
 **切走与关闭：**
