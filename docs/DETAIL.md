@@ -17,7 +17,7 @@
 
 ```js
 const windows = window.dshDesktop?.browser && /^Win/i.test(navigator.platform || '')
-return h(windows ? WindowsFeed : FeedTab, { t })
+return windows ? h(WindowsFeed, { t, panel }) : h(FeedTab, { t })
 ```
 
 两条路径**互不相干**：Windows 走原生进程，完全不碰 `<webview>` 租约；其它平台沿用旧的访客方案。下面先讲 Windows，再讲旧方案。
@@ -321,7 +321,7 @@ Windows 已经有原生后端解决持久化，这一节只为其它平台的 `<
 - **拿不到 AI**：`ctx.llm` 在 Host 侧 ACP 作用域，browser 插件 inject 不到；`ctx.sessions` 只有读接口，没有发消息的写接口。
 - **`video text` 不可用**：任意视频都返回 `err_no=28001007`，别围绕它做功能。
 - **CLI 与网页是两套凭据**：CLI 是 OAuth token（注册表，约 6 小时续一次，调用时自动续期）；网页是 cookie。二者无法互换。
-- **离开面板会释放**：Windows 结束后端进程，其它平台释放访客；回来都要重新挂载（几秒），换来的是不在后台常驻一个浏览器。
+- **Windows 面板切走只隐藏**：发送零尺寸布局并约每 15 秒续租。切回在同一原生实例上重新定位，不导航；实际退出页面或卸载插件才关闭。WebView2 在隐藏时静音并尝试挂起；挂起是尽力而为，不保证播放进度冻结。其它平台仍在切走时释放访客。
 - **网页里的互动是抖音自己的**：插件不提供入口，也不代理这些动作。
 - **本机接口**：`/douyin-plugin/api/*` 只接受同源请求（`Sec-Fetch-Site`），不监听网络地址。
 - **登录二维码属于抖音**：在面板里点「登录」就是抖音自己的弹窗，插件不介入。

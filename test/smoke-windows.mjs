@@ -1,0 +1,221 @@
+// Drive the registered Windows panel with a fake clock and a recording Host.
+// This tests the client/Host contract, not actual WebView2 playback or HWNDs.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+const flush = () => new Promise(resolve => setImmediate(resolve))
+const zero = [0, 0, 0, 0]
+
+function fixture() {
+  const requests = []
+  const host = new Map()
+  const listeners = new Map()
+  const timers = new Map()
+  const effects = []
+  const observers = new Set()
+  let hooks, definition, page, mounted, nextTimer = 0, nextId = 0, now = 0, held, brokenLayout = false
+  const document = { title: 'Harness', hidden: false, head: {} }
+  const window = {
+    __ModuleLoader__: { load(value) { definition = value } },
+    dshDesktop: { browser: {} }, innerWidth: 1600, innerHeight: 900,
+    addEventListener(name, callback) { listeners.set(name, callback) },
+    removeEventListener(name, callback) {
+      assert.equal(listeners.get(name), callback)
+      listeners.delete(name)
+    },
+  }
+  const react = {
+    createElement(type, props, ...children) { return { type, props: props ?? {}, children } },
+    useRef() { return { current: hooks.element } },
+    useState(init) {
+      const owner = hooks
+      if (!owner.state) owner.state = init()
+      return [owner.state, state => { owner.state = state }]
+    },
+    useLayoutEffect(callback) { hooks.attach = callback },
+  }
+  const require = name => { assert.equal(name, 'react'); return react }
+  class MutationObserver {
+    constructor(callback) { this.callback = callback }
+    observe() { observers.add(this.callback) }
+    disconnect() { observers.delete(this.callback) }
+  }
+  const response = (status, body) => ({ ok: status === 200, json: async () => body })
+  async function fetch(url, options) {
+    assert.equal(url, '/douyin-plugin/api/panel')
+    const payload = JSON.parse(options.body)
+    const { id, action, bounds } = payload
+    assert.equal(options.keepalive, action === 'close')
+    requests.push(payload)
+    if (action === 'layout' && brokenLayout) {
+      brokenLayout = false
+      throw new TypeError('Network disconnected')
+    }
+    if (held?.match(payload)) {
+      const pause = held
+      held = null
+      await pause.promise
+    }
+    if (action === 'close') { host.delete(id); return response(200, { ok: true }) }
+    if (action === 'open') host.set(id, { lastSeen: now })
+    const panel = host.get(id)
+    if (!panel || now - panel.lastSeen > 120000) {
+      host.delete(id)
+      return response(410, { error: 'Desktop view expired. Reopen the panel.' })
+    }
+    panel.lastSeen = now
+    if (action === 'layout') panel.bounds = bounds
+    return response(200, { ok: true, state: action === 'open' ? 'opening' : 'ready' })
+  }
+  new Function('window', 'document', 'navigator', 'crypto', 'MutationObserver', 'Date', 'fetch', 'setTimeout', 'clearTimeout', source)(
+    window, document, { platform: 'Win32' }, { randomUUID: () => `panel-${++nextId}` }, MutationObserver,
+    { now: () => now }, fetch,
+    (callback, delay) => { timers.set(++nextTimer, { callback, at: now + delay }); return nextTimer },
+    id => timers.delete(id),
+  )
+  definition.factory(require).apply({
+    effect(setup) { effects.push(setup()) },
+    locale: { register() {}, bind: () => () => '' },
+    slots: {
+      inject(slot, register) { return register() },
+      register(options, component) { if (options.name === 'main') page = { options, component } },
+    },
+  })
+  const render = (entry) => {
+    const view = page.component(page.options.inject())
+    hooks = entry
+    return view.type(view.props)
+  }
+  return {
+    host, requests, document, timers, listeners,
+    mount(x = 250) {
+      const entry = { element: { isConnected: true, getBoundingClientRect: () => ({ left: x, right: 1500, top: 80, bottom: 800 }) } }
+      render(entry)
+      const cleanup = entry.attach()
+      mounted = entry
+      return () => { entry.element.isConnected = false; cleanup() }
+    },
+    projectTitle(title) { document.title = title; for (const callback of observers) callback() },
+    get state() { return mounted.state },
+    click() { render(mounted).children[1].children[2].props.onClick() },
+    failNextLayout() { brokenLayout = true },
+    hold(match) {
+      let release
+      const promise = new Promise(resolve => { release = resolve })
+      held = { promise, match }
+      return release
+    },
+    async advance(ms) {
+      const until = now + ms
+      for (;;) {
+        const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0]
+        if (!next || next[1].at > until) break
+        const [id, event] = next
+        now = event.at
+        timers.delete(id)
+        event.callback()
+        await flush()
+      }
+      now = until
+      await flush()
+    },
+    dispose() { for (const cleanup of effects.reverse()) cleanup?.() },
+  }
+}
+
+{
+  const env = fixture()
+  assert.deepEqual(env.requests, [], 'registration must not open Douyin')
+  const leave = env.mount()
+  env.projectTitle('Harness: Douyin')
+  await env.advance(0)
+  const panel = env.host.get('panel-1')
+  assert.equal(env.document.title, 'Harness: Douyin')
+  assert.equal(env.state.phase, 'ready')
+  assert.deepEqual(panel.bounds, [250, 80, 1250, 720])
+  leave()
+  await flush()
+  assert.deepEqual(panel.bounds, zero, 'unmount must immediately hide the native overlay')
+  await env.advance(135000)
+  assert.ok(panel.lastSeen >= 120000, 'zero-size heartbeats must preserve the view past the watchdog')
+  const leaveAgain = env.mount(320)
+  assert.equal(env.state.phase, 'ready', 'reuse should not display a fresh loading state')
+  await flush()
+  assert.equal(env.host.get('panel-1'), panel)
+  assert.deepEqual(panel.bounds, [320, 80, 1180, 720])
+  assert.deepEqual(env.requests.filter(r => r.action !== 'layout').map(r => r.action), ['open'])
+  env.click()
+  await flush()
+  assert.equal(env.requests.at(-1).action, 'reload', 'manual reload must still work')
+  env.failNextLayout()
+  leaveAgain()
+  await flush()
+  await env.advance(250)
+  assert.deepEqual(panel.bounds, zero, 'a transient hide failure must be retried')
+  assert.equal(env.host.get('panel-1'), panel, 'a retry must not replace the view')
+  env.dispose()
+  await flush()
+  assert.equal(env.host.size, 0, 'plugin dispose must close a parked view')
+  assert.equal(env.listeners.size, 0)
+  assert.equal(env.timers.size, 0)
+}
+
+{
+  const env = fixture()
+  const releaseOpen = env.hold(r => r.action === 'open')
+  const leave = env.mount()
+  await env.advance(0)
+  env.projectTitle('Workspace session')
+  assert.equal(env.document.title, 'DSH Douyin panel-1', 'slow open must keep its window handshake')
+  leave()
+  releaseOpen()
+  await env.advance(0)
+  await env.advance(0)
+  assert.equal(env.document.title, 'Workspace session')
+  assert.deepEqual(env.host.get('panel-1').bounds, zero, 'slow open must not show over the workspace')
+
+  const releaseShow = env.hold(r => r.action === 'layout' && r.bounds[2] !== 0)
+  const leaveSecond = env.mount(330)
+  leaveSecond()
+  const leaveThird = env.mount(360)
+  leaveSecond() // Simulate stale cleanup; it must not detach the latest stage.
+  releaseShow()
+  await env.advance(0)
+  await env.advance(0)
+  assert.deepEqual(env.host.get('panel-1').bounds, [360, 80, 1140, 720])
+  assert.equal(env.requests.filter(r => r.action === 'open').length, 1)
+  leaveThird()
+  await flush()
+
+  env.host.delete('panel-1')
+  env.mount()
+  await flush()
+  assert.equal(env.state.phase, 'failed', 'expired view must offer retry, not silently navigate home')
+  assert.equal(env.requests.filter(r => r.action === 'open').length, 1)
+  env.click()
+  await env.advance(0)
+  assert.equal(env.state.phase, 'ready')
+  assert.ok(env.host.has('panel-2'))
+  env.listeners.get('pagehide')()
+  await flush()
+  assert.equal(env.host.size, 0, 'document exit must close the native view')
+  assert.equal(env.timers.size, 0)
+  env.dispose()
+}
+
+{
+  const env = fixture()
+  const release = env.hold(r => r.action === 'open')
+  env.mount()
+  await env.advance(0)
+  env.listeners.get('pagehide')()
+  release()
+  await flush()
+  assert.equal(env.host.size, 0, 'open that completes after pagehide must not leak a process')
+  assert.deepEqual(env.requests.map(r => r.action), ['open', 'close', 'close'])
+  assert.equal(env.timers.size, 0)
+  env.dispose()
+}
+
+console.log('Windows panel: park, reuse, heartbeat, race, retry and cleanup OK')

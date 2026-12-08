@@ -6,10 +6,9 @@
  * every page after that is the site's own doing — its navigation, its search,
  * its player, its layout. Nothing is hidden and nothing is redirected.
  *
- * The guest is one real Chromium `<webview>` that lives for as long as the
- * panel does. The only things code does to the page are the ones the page
- * cannot do for itself: report a browser identity Douyin accepts, and keep the
- * player from being cropped in a panel narrower than a desktop window.
+ * On Windows the client plugin owns one WebView2 view, even when its main
+ * panel is not selected. The Electron fallback owns its `<webview>` in the
+ * panel and adjusts the browser identity and player fit.
  */
 window.__ModuleLoader__.load({
   id: 'dsh-douyin-webview',
@@ -505,104 +504,197 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       )
     }
 
-    // Windows uses the WebView2 profile owned by the installed plugin. Only
-    // geometry and lifecycle commands travel through the Host.
-    function WindowsFeed({ t }) {
-      const stage = useRef(null)
-      const reload = useRef(null)
-      const [phase, setPhase] = useState('opening')
-      const [error, setError] = useState('')
-      const [attempt, setAttempt] = useState(0)
+    // The main slot unmounts on navigation. Keep the Windows view under the
+    // client plugin instead, with the mounted component supplying only geometry.
+    function createWindowsPanel() {
+      const opening = { phase: 'opening', error: '' }
+      const ready = { phase: 'ready', error: '' }
+      let snapshot = opening
+      let target = null
+      let session = null
 
-      useEffect(() => {
-        const id = crypto.randomUUID()
-        const title = 'DSH Douyin ' + id
-        const previousTitle = document.title
-        let disposed = false
-        let timer
-        let pendingReload = false
-        let lastGeometry = ''
-        let lastUpdate = 0
-        let state = 'opening'
-        const restoreTitle = () => {
-          if (document.title === title) document.title = previousTitle
-        }
-        async function request(action, bounds) {
-          const response = await fetch('/douyin-plugin/api/panel', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', 'x-dsh-douyin': 'panel' },
-            body: JSON.stringify({ id, action, bounds }),
-            keepalive: action === 'close',
-          })
-          const data = await response.json()
-          if (!response.ok || !data.ok) throw new Error(data.error || response.statusText)
-          return data.state
-        }
-        // CSS pixels, not device pixels: the native process is deliberately DPI
-        // unaware, so Windows virtualises its coordinates and a virtual pixel equals
-        // one of these. Sending device pixels would misplace the window on any
-        // display that is not at 100% scaling.
-        function geometry() {
-          const el = stage.current
-          if (!el || document.hidden) return [0, 0, 0, 0]
-          const rect = el.getBoundingClientRect()
-          const left = Math.max(0, rect.left), top = Math.max(0, rect.top)
-          const right = Math.min(innerWidth, rect.right), bottom = Math.min(innerHeight, rect.bottom)
-          if (right - left < 3 || bottom - top < 3) return [0, 0, 0, 0]
-          // Deliberately no elementFromPoint occlusion test: the panel is a real OS
-          // window layered above the page, so DOM hit testing says nothing about
-          // whether it is visible. Testing it made any app level overlay that covers
-          // the stage report empty bounds, which hid the panel permanently.
-          return [left, top, right - left, bottom - top].map(n => Math.round(n))
-        }
-        async function tick(first) {
-          try {
-            if (first) state = await request('open')
-            if (!disposed && pendingReload) {
-              pendingReload = false
-              await request('reload')
+      function publish(next) {
+        if (next === snapshot) return
+        snapshot = next
+        target?.onState(next)
+      }
+
+      async function request(panel, action, bounds) {
+        const response = await fetch('/douyin-plugin/api/panel', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-dsh-douyin': 'panel' },
+          body: JSON.stringify({ id: panel.id, action, bounds }),
+          keepalive: action === 'close',
+        })
+        const data = await response.json()
+        if (!response.ok || !data.ok) throw new Error(data.error || response.statusText)
+        return data.state
+      }
+
+      function claimTitle(panel) {
+        panel.previousTitle = document.title
+        document.title = panel.title
+        // The shell can project a different title while a slow native startup
+        // is still finding its owner window. Hold the handshake only until attach.
+        const observer = new MutationObserver(() => {
+          if (document.title === panel.title) return
+          panel.previousTitle = document.title
+          document.title = panel.title
+        })
+        observer.observe(document.head, { childList: true, subtree: true, characterData: true })
+        panel.titleObserver = observer
+      }
+
+      function restoreTitle(panel) {
+        if (!panel.titleObserver) return
+        panel.titleObserver.disconnect()
+        panel.titleObserver = null
+        if (document.title === panel.title) document.title = panel.previousTitle
+      }
+
+      function stop() {
+        const panel = session
+        if (!panel) return
+        session = null
+        clearTimeout(panel.timer)
+        restoreTitle(panel)
+        if (panel.openSent) void request(panel, 'close').catch(() => {})
+      }
+
+      function geometry() {
+        const el = target?.element
+        if (!el?.isConnected || document.hidden) return [0, 0, 0, 0]
+        // CSS pixels, not device pixels: Windows virtualises the DPI-unaware
+        // native process's coordinates. Do not infer occlusion from DOM overlays.
+        const rect = el.getBoundingClientRect()
+        const left = Math.max(0, rect.left), top = Math.max(0, rect.top)
+        const right = Math.min(window.innerWidth, rect.right), bottom = Math.min(window.innerHeight, rect.bottom)
+        if (right - left < 3 || bottom - top < 3) return [0, 0, 0, 0]
+        return [left, top, right - left, bottom - top].map(n => Math.round(n))
+      }
+
+      async function tick(panel) {
+        // Serialise layout writes so an older show cannot overtake a hide.
+        if (panel !== session || panel.busy) return
+        panel.busy = true
+        panel.dirty = false
+        let starting = !panel.started
+        let sendingLayout = false
+        let retryDelay = 0
+        try {
+          if (starting) {
+            if (!target) { stop(); return }
+            claimTitle(panel)
+            panel.openSent = true
+            panel.state = await request(panel, 'open')
+            if (panel !== session) return
+            starting = false
+            panel.started = true
+          }
+          if (target && panel.reload) {
+            panel.reload = false
+            await request(panel, 'reload')
+          }
+          if (panel !== session) return
+          const bounds = geometry()
+          const key = bounds.join(',')
+          if (panel.state !== 'ready' || key !== panel.lastGeometry || Date.now() - panel.lastUpdate >= 5000) {
+            sendingLayout = true
+            panel.state = await request(panel, 'layout', bounds)
+            sendingLayout = false
+            panel.layoutRetry = false
+            panel.lastGeometry = key
+            panel.lastUpdate = Date.now()
+          }
+          if (panel !== session) return
+          if (panel.state !== 'opening') restoreTitle(panel)
+          publish(panel.state === 'ready' ? ready : opening)
+        } catch (cause) {
+          if (panel === session) {
+            // Retry one transient transport failure without throwing away the
+            // view. An explicit Host rejection (e.g. 410) still requires retry.
+            if (sendingLayout && cause instanceof TypeError && !panel.layoutRetry) {
+              panel.layoutRetry = true
+              retryDelay = 250
+            } else {
+              starting = false
+              stop()
+              publish({ phase: 'failed', error: String(cause.message || cause) })
             }
-            if (!disposed) {
-              const bounds = geometry()
-              const key = bounds.join(',')
-              if (state !== 'ready' || key !== lastGeometry || Date.now() - lastUpdate > 5000) {
-                state = await request('layout', bounds)
-                lastGeometry = key
-                lastUpdate = Date.now()
-              }
-            }
-            if (disposed) return
-            if (state !== 'opening') restoreTitle()
-            setPhase(state === 'ready' ? 'ready' : 'opening')
-            timer = setTimeout(() => tick(false), 180)
-          } catch (cause) {
-            if (disposed) return
-            restoreTitle()
-            setError(String(cause.message || cause))
-            setPhase('failed')
-            void request('close').catch(() => {})
-          } finally {
-            if (disposed && first) void request('close').catch(() => {})
+          }
+        } finally {
+          panel.busy = false
+          if (panel === session) {
+            // Parked views still send zero-size heartbeats below the Host's
+            // watchdog timeout, without the visible view's fast geometry poll.
+            const pollInterval = target ? 180 : panel.state === 'ready' ? 15000 : 1000
+            const delay = panel.dirty ? 0 : retryDelay || pollInterval
+            panel.timer = setTimeout(() => { void tick(panel) }, delay)
+          } else if (starting && panel.openSent) {
+            // A close racing the first open can reach the Host first.
+            void request(panel, 'close').catch(() => {})
           }
         }
-        setPhase('opening')
-        setError('')
-        document.title = title
-        reload.current = () => { pendingReload = true }
-        void tick(true)
-        const leave = () => {
-          disposed = true
-          clearTimeout(timer)
-          reload.current = null
-          restoreTitle()
-          void request('close').catch(() => {})
-        }
-        window.addEventListener('pagehide', leave)
-        return () => {
-          window.removeEventListener('pagehide', leave)
-          leave()
-        }
-      }, [attempt])
+      }
+
+      function wake() {
+        const panel = session
+        if (!panel?.openSent) return
+        clearTimeout(panel.timer)
+        if (panel.busy) panel.dirty = true
+        else void tick(panel)
+      }
+
+      function start() {
+        const id = crypto.randomUUID()
+        const panel = { id, title: 'DSH Douyin ' + id, state: 'opening', lastGeometry: '', lastUpdate: 0 }
+        session = panel
+        publish(opening)
+        // Let the shell's title effect for this navigation commit before open.
+        panel.timer = setTimeout(() => { void tick(panel) }, 0)
+      }
+
+      return {
+        getState: () => snapshot,
+        attach(element, onState) {
+          const mounted = { element, onState }
+          target = mounted
+          onState(snapshot)
+          if (session) wake()
+          else if (snapshot.phase !== 'failed') start()
+          return () => {
+            if (target !== mounted) return
+            target = null
+            if (session) session.reload = false
+            wake()
+          }
+        },
+        activate() {
+          if (!target) return
+          if (snapshot.phase === 'failed' && !session) start()
+          else if (snapshot.phase === 'ready' && session) {
+            session.reload = true
+            wake()
+          }
+        },
+        pagehide() {
+          stop()
+          publish(opening)
+        },
+        pageshow(event) {
+          if (event.persisted && target && !session) start()
+        },
+        dispose() {
+          target = null
+          stop()
+        },
+      }
+    }
+
+    function WindowsFeed({ t, panel }) {
+      const stage = useRef(null)
+      const [{ phase, error }, setState] = useState(panel.getState)
+      React.useLayoutEffect(() => panel.attach(stage.current, setState), [panel])
 
       return h('div', { className: 'dy-root' },
         h('style', null, CSS),
@@ -611,7 +703,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
             phase === 'failed' ? t('feedFailed') + ' · ' + error : t(phase === 'ready' ? 'feedReady' : 'feedOpening')),
           h('span', { className: 'dy-spacer' }),
           h('button', { type: 'button', className: 'dy-mini', disabled: phase === 'opening',
-            onClick: () => phase === 'failed' ? setAttempt(n => n + 1) : reload.current?.() },
+            onClick: panel.activate },
             t(phase === 'failed' ? 'feedRetry' : 'feedReload'))),
         h('div', { className: 'dy-stage', ref: stage }))
     }
@@ -620,13 +712,11 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
 
     /**
      * The panel behind the sidebar entry.
-     * @param {{ t: any }} props - injected face.
      * @returns {any} the page.
      */
-    function DouyinPage(props) {
-      const { t } = props
+    function DouyinPage({ t, panel }) {
       const windows = window.dshDesktop?.browser && /^Win/i.test(navigator.platform || '')
-      return h(windows ? WindowsFeed : FeedTab, { t })
+      return windows ? h(WindowsFeed, { t, panel }) : h(FeedTab, { t })
     }
 
     /**
@@ -654,6 +744,19 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
        * @param {any} ctx - the browser plugin context.
        */
       apply(ctx) {
+        const panel = createWindowsPanel()
+        if (window.dshDesktop?.browser && /^Win/i.test(navigator.platform || '')) {
+          ctx.effect(() => {
+            window.addEventListener('pagehide', panel.pagehide)
+            window.addEventListener('pageshow', panel.pageshow)
+            return () => {
+              window.removeEventListener('pagehide', panel.pagehide)
+              window.removeEventListener('pageshow', panel.pageshow)
+              panel.dispose()
+            }
+          }, 'dsh-douyin: Windows view lifecycle')
+        }
+
         let translate = (key) => ZH[key] ?? key
         try {
           ctx.effect(() => ctx.locale.register(NS, { zh: ZH, en: EN }), 'dsh-douyin: dictionaries')
@@ -684,7 +787,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           () => ctx.slots.inject('main', () => ctx.slots.register({
             name: 'main',
             key: PANEL_ID,
-            inject: () => ({ t: translate }),
+            inject: () => ({ t: translate, panel }),
           }, DouyinPage)),
           'dsh-douyin: main panel',
         )

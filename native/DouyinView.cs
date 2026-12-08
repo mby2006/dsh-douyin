@@ -42,6 +42,9 @@ internal static class DouyinView {
     static readonly WinEventProc moveSizeCallback = OnMoveSize;
     static bool movingOrSizing;
     static bool closing;
+    static bool documentReady;
+    static bool suspendPending;
+    static bool? muteBeforePark;
 
     delegate void WinEventProc(IntPtr hook, uint type, IntPtr window, int objectId, int childId, uint threadId, uint eventTime);
     [DllImport("user32.dll", SetLastError = true)]
@@ -158,6 +161,37 @@ internal static class DouyinView {
         positioned = target;
     }
 
+    // Zero bounds from the client park the document. Geometry-only hides
+    // (for example a window drag) never trigger this playback policy.
+    static async void UpdateParkedView() {
+        if (closing || controller == null) return;
+        try {
+            var view = controller.CoreWebView2;
+            if (bounds.Width > 0 && bounds.Height > 0) {
+                if (muteBeforePark.HasValue) {
+                    view.IsMuted = muteBeforePark.Value;
+                    muteBeforePark = null;
+                }
+                return;
+            }
+            if (!muteBeforePark.HasValue) {
+                var wasMuted = view.IsMuted;
+                view.IsMuted = true;
+                muteBeforePark = wasMuted;
+            }
+            // WebView2 can decline suspension (e.g. active media). Keep the
+            // current view alive and muted in that case, without page injection.
+            if (!documentReady || controller.IsVisible || suspendPending || view.IsSuspended) return;
+            suspendPending = true;
+            try {
+                await view.TrySuspendAsync();
+                if (!closing && controller.IsVisible && view.IsSuspended) view.Resume();
+            } finally { suspendPending = false; }
+        } catch (Exception ex) {
+            if (!closing) Note("park playback: " + ex.GetType().Name);
+        }
+    }
+
     static void Command(string line) {
         if (closing) return;
         if (line == null || line == "close") { Finish(null); return; }
@@ -171,6 +205,7 @@ internal static class DouyinView {
             && Int32.TryParse(parts[2], out w) && Int32.TryParse(parts[3], out h)) {
             bounds = new Rectangle(x, y, w, h);
             Position();
+            UpdateParkedView();
             NativeRect now;
             if (GetClientRect(parent, out now)) {
                 Note("layout " + line + " parent=" + now.right + "x" + now.bottom +
@@ -257,7 +292,11 @@ internal static class DouyinView {
             view.NavigationStarting += (s, e) => { e.Cancel = !Site(e.Uri); };
             view.NewWindowRequested += (s, e) => { e.Handled = true; if (Site(e.Uri)) view.Navigate(e.Uri); };
             view.NavigationCompleted += (s, e) => {
-                if (e.IsSuccess) Console.WriteLine("ready");
+                if (e.IsSuccess) {
+                    documentReady = true;
+                    UpdateParkedView();
+                    Console.WriteLine("ready");
+                }
                 // OperationCanceled and ConnectionAborted just mean a navigation was
                 // superseded (a reload while still loading, a redirect chain); they are
                 // not failures and must not tear the panel down.

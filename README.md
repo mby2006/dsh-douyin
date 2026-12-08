@@ -74,7 +74,7 @@
 
 ```js
 const windows = window.dshDesktop?.browser && /^Win/i.test(navigator.platform || '')
-return h(windows ? WindowsFeed : FeedTab, { t })
+return windows ? h(WindowsFeed, { t, panel }) : h(FeedTab, { t })
 ```
 
 两条路径互不相干：Windows 完全不碰 `<webview>` 租约，其它平台也完全不启动原生进程。
@@ -100,6 +100,7 @@ return h(windows ? WindowsFeed : FeedTab, { t })
 
 ## 插件能力
 
+- **切回续看（Windows）**：切到工作区时隐藏抖音，切回时显示原来的 WebView2，不重载页面。后台静音并尝试挂起，实际播放进度仍受抖音和 WebView2 控制。
 - **登录态留存**：Windows 上 profile 落盘，扫码一次重启仍在；退出抖音账号后重启也保持退出。
 - **窗口跟随宿主**：面板是宿主的附属窗口，跟随其 Z 序，宿主最小化时一起隐藏，不进任务栏和 Alt+Tab。
 - **原地刷新**：工具条一个按钮，重新导航回首页；失败时变「重试」。
@@ -257,11 +258,10 @@ dy-stage 尺寸变化? ──是──> 送 [x, y, w, h]（CSS 像素）
 bounds 为空 / 页面不可见 ──> 隐藏窗口
 ```
 
-**关闭面板：**
+**切走与关闭：**
 
-```text
-leave() → POST { action: "close" } → 写 close\n → 进程退出 → 释放 WebView2
-```
+- 切到工作区：发送零尺寸 `layout` 隐藏窗口，后台心跳保留同一个 WebView2；切回只更新尺寸，不跳转首页。
+- 刷新或关闭 DSH 页面、卸载插件：发送 `close`，退出原生进程。续看只在当前 DSH 窗口运行期间有效。
 
 ---
 
@@ -287,7 +287,8 @@ Windows 的 profile 固定在：
 ## 自检与编译
 
 ```sh
-node test/smoke-client.mjs   # 界面：加载、注册两个 slot、渲染、租约→挂载→改UA→导航→释放
+node test/smoke-client.mjs   # Electron 访客与纯 Web 路径
+node test/smoke-windows.mjs  # Windows：切走隐藏、后台心跳、切回复用、异常清理
 node test/smoke-host.mjs     # Host：路由、来源校验、真实 CLI 调用
 ```
 
