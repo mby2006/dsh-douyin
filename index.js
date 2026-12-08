@@ -148,9 +148,25 @@ function sendJson(res, status, body) {
  * @param {import('node:http').IncomingMessage} req - the request.
  * @param {import('node:http').ServerResponse} res - the response.
  */
-async function handle(req, res, panels) {
-  // Only same-origin page code may drive this API: a cross-site request from a
-  // random tab carries `cross-site` here and is refused.
+async function handle(req, res, panels, ctx) {
+  const connection = ctx.connection
+  const rejection = typeof connection?.requestRejection === 'function'
+    ? connection.requestRejection(req)
+    : undefined
+  if (rejection !== undefined) {
+    sendJson(res, rejection, { ok: false, error: { code: 'NOT_ADMITTED', message: '请求未被宿主准入。' } })
+    return
+  }
+
+  // Independently restrict the route to loopback Host values, even if the
+  // host admission service is unavailable or trusts additional bind addresses.
+  const host = req.headers.host
+  if (typeof host !== 'string' || !/^(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]+)?$/i.test(host)) {
+    sendJson(res, 403, { ok: false, error: { code: 'INVALID_HOST', message: '只接受回环地址的 Host。' } })
+    return
+  }
+
+  // Keep the fetch metadata check as a fallback for hosts without admission.
   const site = req.headers['sec-fetch-site']
   if (typeof site === 'string' && site !== 'same-origin' && site !== 'none') {
     sendJson(res, 403, { ok: false, error: { code: 'FOREIGN_ORIGIN', message: '只接受本应用页面发起的请求。' } })
@@ -239,7 +255,7 @@ const runtime = {
 }
 
 /** @type {string[]} */
-export const inject = ['webServer']
+export const inject = ['webServer', 'connection']
 
 /**
  * Mount the Douyin API on the Host's own HTTP server.
@@ -249,7 +265,7 @@ export function apply(ctx) {
   ctx.effect(
     () => {
       const panels = nativePanels()
-      const unregister = ctx.webServer.register({ kind: 'prefix', path: PREFIX, handler: (req, res) => handle(req, res, panels) })
+      const unregister = ctx.webServer.register({ kind: 'prefix', path: PREFIX, handler: (req, res) => handle(req, res, panels, ctx) })
       return () => {
         panels.dispose()
         unregister?.()
