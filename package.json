@@ -1,6 +1,6 @@
 {
   "name": "dsh-douyin-webview",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "Douyin in the DSH main area: a persistent WebView2 profile on Windows renders the live Douyin web page, with an in-panel reload control.",
   "keywords": [
