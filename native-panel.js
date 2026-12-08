@@ -43,7 +43,11 @@ function executable() {
   return join(runtime, 'DouyinView.exe')
 }
 
-export function nativePanels() {
+function launchNativeView(id) {
+  return spawn(executable(), [id], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+}
+
+export function nativePanels(launchView = launchNativeView) {
   const panels = new Map()
 
   function close(id) {
@@ -66,7 +70,7 @@ export function nativePanels() {
   watchdog.unref()
 
   function start(id) {
-    const child = spawn(executable(), [id], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+    const child = launchView(id)
     const panel = { child, state: 'opening', error: '', lastSeen: Date.now() }
     panels.set(id, panel)
     const fail = (message) => {
@@ -119,7 +123,11 @@ export function nativePanels() {
         if (!Array.isArray(bounds) || bounds.length !== 4 || bounds.some(n => !Number.isInteger(n) || n < 0 || n > 65535)) return send(res, 400, { error: 'Invalid panel bounds.' })
         if (panel.state !== 'failed') panel.child.stdin.write(bounds.join(' ') + '\n')
       } else if (action === 'reload') {
-        if (panel.state !== 'failed') panel.child.stdin.write('reload\n')
+        if (panel.state === 'ready') {
+          // An acknowledgement is not a completed reload. Wait for native ready/error.
+          panel.state = 'loading'
+          panel.child.stdin.write('reload\n')
+        }
       } else if (action !== 'open') return send(res, 400, { error: 'Unknown panel action.' })
       send(res, 200, { ok: panel.state !== 'failed', state: panel.state, error: panel.error })
     },

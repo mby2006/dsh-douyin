@@ -49,16 +49,16 @@ Host 子进程
 
 | action | 含义 | 返回 |
 |---|---|---|
-| `open` | 首次调用时启动进程 | `state` = `opening` / `attached` / `ready` / `failed` |
+| `open` | 首次调用时启动进程 | `state` = `opening` / `attached` / `ready` / `loading` / `failed` |
 | `layout` | `bounds` = `[x, y, w, h]`，同时充当心跳 | 同上 |
-| `reload` | 重新导航回首页 | 同上 |
+| `reload` | 仅在 `ready` 时请求重载当前页，等待原生进程确认 | `loading`，直到收到 `ready` 或 `error` |
 | `close` | 结束进程 | `{ ok: true }` |
 
 子进程 stdout 只有三种行，`native-panel.js` 直接翻译成状态：
 
 ```
 attached          找到宿主窗口、校验通过
-ready             页面导航成功
+ready             首次导航成功，或刷新结束（含保留原页面的取消）
 error <text>      失败原因（会把消息原样送到面板状态行）
 ```
 
@@ -203,6 +203,20 @@ dom-ready（抖音文档就绪）→ 注入身份 + 播放器自适应脚本
 
 主进程在挂载时会把标签上的所有 webPreferences 重写一遍（`nodeIntegration:false`、`sandbox:true`、`webviewTag:false`…），所以 **`<webview useragent="…">` 会被清掉**，UA 只能在访客建立之后、首次导航之前用 `setUserAgent` 设到那个 webContents 上。
 
+### 切回续看：恢复地址，不保留实例
+
+访客随 `FeedTab` 卸载而释放，因此这条路径的续看是「重新打开最近停留的地址」，由客户端插件持有的 `resume = { url }` 记住：
+
+| 规则 | 行为 |
+|---|---|
+| 记录时机 | 主框架提交：`did-navigate`（本身只针对主框架）与 `isMainFrame` 的 `did-navigate-in-page` |
+| 允许的地址 | `https` + `douyin.com` / `www.douyin.com` + 已知独立页面（`/video/`、`/note/`、`/user/`、`/search/`、`/jingxuan`、`/recommend`、`/follow`） |
+| 净化 | 丢弃查询串与片段；仅 `modal_id=<数字>` 改写为 `/video/<数字>` |
+| 恢复失败 | 回落首页，每次挂载最多一次；Promise 拒绝与 `did-fail-load` 双通知不重复回退 |
+| 生命周期 | 只存内存、不落盘；在首页离开即清空；重启 DSH 后从首页开始 |
+
+`did-navigate` 在 Electron 的事件契约里**没有** `isMainFrame` 字段，它本来就只报主框架；只有 `did-navigate-in-page` 需要这个检查。
+
 ### 为什么必须换 UA
 
 抖音网页版会解析 UA。DSH 桌面版的 UA 里带着应用自己的产品标记：
@@ -321,7 +335,7 @@ Windows 已经有原生后端解决持久化，这一节只为其它平台的 `<
 - **拿不到 AI**：`ctx.llm` 在 Host 侧 ACP 作用域，browser 插件 inject 不到；`ctx.sessions` 只有读接口，没有发消息的写接口。
 - **`video text` 不可用**：任意视频都返回 `err_no=28001007`，别围绕它做功能。
 - **CLI 与网页是两套凭据**：CLI 是 OAuth token（注册表，约 6 小时续一次，调用时自动续期）；网页是 cookie。二者无法互换。
-- **Windows 面板切走只隐藏**：发送零尺寸布局并约每 15 秒续租。切回在同一原生实例上重新定位，不导航；实际退出页面或卸载插件才关闭。WebView2 在隐藏时静音并尝试挂起；挂起是尽力而为，不保证播放进度冻结。其它平台仍在切走时释放访客。
+- **Windows 面板切走只隐藏**：发送零尺寸布局并约每 15 秒续租。切回在同一原生实例上重新定位，不导航；实际退出页面或卸载插件才关闭。WebView2 在隐藏时静音并尝试挂起；挂起是尽力而为，不保证播放进度冻结。其它平台仍在切走时释放访客，切回只恢复最近停留的站内地址，不保留播放进度或滚动位置。
 - **网页里的互动是抖音自己的**：插件不提供入口，也不代理这些动作。
 - **本机接口**：`/douyin-plugin/api/*` 只接受同源请求（`Sec-Fetch-Site`），不监听网络地址。
 - **登录二维码属于抖音**：在面板里点「登录」就是抖音自己的弹窗，插件不介入。

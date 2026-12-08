@@ -43,6 +43,8 @@ internal static class DouyinView {
     static bool movingOrSizing;
     static bool closing;
     static bool documentReady;
+    static ulong? activeNavigation;
+    static bool reloadRequested;
     static bool suspendPending;
     static bool? muteBeforePark;
 
@@ -196,7 +198,15 @@ internal static class DouyinView {
         if (closing) return;
         if (line == null || line == "close") { Finish(null); return; }
         if (line == "reload") {
-            if (controller != null) controller.CoreWebView2.Navigate(Home);
+            if (controller == null || !documentReady) { Finish("No page is ready to reload."); return; }
+            if (reloadRequested) return;
+            reloadRequested = true;
+            // If a site navigation is already running, let it finish rather
+            // than interrupting it with a second top-level navigation.
+            if (!activeNavigation.HasValue) {
+                try { controller.CoreWebView2.Reload(); }
+                catch (Exception ex) { Finish("Reload: " + ex.Message); }
+            }
             return;
         }
         var parts = line.Split(' ');
@@ -289,20 +299,26 @@ internal static class DouyinView {
             view.PermissionRequested += (s, e) => { e.State = CoreWebView2PermissionState.Deny; };
             view.DownloadStarting += (s, e) => { e.Cancel = true; };
             view.LaunchingExternalUriScheme += (s, e) => { e.Cancel = true; };
-            view.NavigationStarting += (s, e) => { e.Cancel = !Site(e.Uri); };
+            view.NavigationStarting += (s, e) => {
+                e.Cancel = !Site(e.Uri);
+                if (!e.Cancel) activeNavigation = e.NavigationId;
+            };
             view.NewWindowRequested += (s, e) => { e.Handled = true; if (Site(e.Uri)) view.Navigate(e.Uri); };
             view.NavigationCompleted += (s, e) => {
+                // A cancelled or superseded navigation must not acknowledge a newer one.
+                if (activeNavigation != e.NavigationId) return;
+                activeNavigation = null;
+                bool notifyReady = !documentReady || reloadRequested;
+                reloadRequested = false;
                 if (e.IsSuccess) {
                     documentReady = true;
                     UpdateParkedView();
-                    Console.WriteLine("ready");
-                }
-                // OperationCanceled and ConnectionAborted just mean a navigation was
-                // superseded (a reload while still loading, a redirect chain); they are
-                // not failures and must not tear the panel down.
-                else if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled &&
-                         e.WebErrorStatus != CoreWebView2WebErrorStatus.ConnectionAborted)
-                    Finish(e.WebErrorStatus.ToString());
+                    if (notifyReady) Console.WriteLine("ready");
+                } else if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled ||
+                           e.WebErrorStatus == CoreWebView2WebErrorStatus.ConnectionAborted) {
+                    // A cancelled refresh keeps the existing page and unlocks the toolbar.
+                    if (documentReady && notifyReady) Console.WriteLine("ready");
+                } else Finish(e.WebErrorStatus.ToString());
             };
             view.ProcessFailed += (s, e) => {
                 if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited ||

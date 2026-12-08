@@ -58,15 +58,19 @@ function fixture() {
       await pause.promise
     }
     if (action === 'close') { host.delete(id); return response(200, { ok: true }) }
-    if (action === 'open') host.set(id, { lastSeen: now })
+    if (action === 'open') host.set(id, { lastSeen: now, state: 'opening' })
     const panel = host.get(id)
     if (!panel || now - panel.lastSeen > 120000) {
       host.delete(id)
       return response(410, { error: 'Desktop view expired. Reopen the panel.' })
     }
     panel.lastSeen = now
-    if (action === 'layout') panel.bounds = bounds
-    return response(200, { ok: true, state: action === 'open' ? 'opening' : 'ready' })
+    if (action === 'layout') {
+      panel.bounds = bounds
+      if (panel.state === 'opening') panel.state = 'ready'
+    }
+    if (action === 'reload' && panel.state === 'ready') panel.state = 'loading'
+    return response(200, { ok: true, state: panel.state })
   }
   new Function('window', 'document', 'navigator', 'crypto', 'MutationObserver', 'Date', 'fetch', 'setTimeout', 'clearTimeout', source)(
     window, document, { platform: 'Win32' }, { randomUUID: () => `panel-${++nextId}` }, MutationObserver,
@@ -145,9 +149,23 @@ function fixture() {
   assert.equal(env.host.get('panel-1'), panel)
   assert.deepEqual(panel.bounds, [320, 80, 1180, 720])
   assert.deepEqual(env.requests.filter(r => r.action !== 'layout').map(r => r.action), ['open'])
+  const releaseLayout = env.hold(r => r.action === 'layout')
+  await env.advance(5200) // Hold a heartbeat that started before the click.
+  env.click()
+  assert.equal(env.state.phase, 'loading')
+  env.click()
+  releaseLayout()
+  await flush()
+  assert.equal(env.state.phase, 'loading', 'older ready response must not clear queued reload')
+  await env.advance(0)
   env.click()
   await flush()
-  assert.equal(env.requests.at(-1).action, 'reload', 'manual reload must still work')
+  assert.deepEqual(env.requests.filter(r => r.action !== 'layout').map(r => r.action), ['open', 'reload'])
+  assert.equal(env.state.phase, 'loading', 'Host accepting the command is not completion')
+  panel.state = 'ready'
+  await env.advance(180)
+  assert.equal(env.state.phase, 'ready', 'native completion must re-enable reload')
+  assert.equal(env.host.get('panel-1'), panel, 'refresh must not replace the view')
   env.failNextLayout()
   leaveAgain()
   await flush()

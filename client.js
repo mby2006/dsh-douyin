@@ -22,7 +22,7 @@ window.__ModuleLoader__.load({
     /** The id shared by the sidebar entry and the main panel it opens. */
     const PANEL_ID = 'douyin'
     /**
-     * Where the panel opens, and where its reload control goes.
+     * Where the panel opens on first use.
      *
      * The bare host is what a browser shows; Douyin's client-side router sends it
      * to 抖音精选, and that is now the wanted behaviour — this panel is a normal
@@ -208,20 +208,58 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
 
     // ─── feed ───────────────────────────────────────────────────────────────
 
+    function douyinPageUrl(value) {
+      if (typeof value !== 'string' || value.length > 4096) return null
+      try {
+        const url = new URL(value)
+        if (url.origin !== 'https://www.douyin.com' && url.origin !== 'https://douyin.com') return null
+        return url.username || url.password ? null : url
+      } catch {
+        return null
+      }
+    }
+
+    // Only replay known standalone routes, without carrying query parameters,
+    // login redirects or fragments across visits. A numeric modal_id is the
+    // exception: it can be converted to a public video route, without a query.
+    function resumeAddress(value) {
+      const url = douyinPageUrl(value)
+      if (!url) return null
+      const path = url.pathname.replace(/\/$/, '') || '/'
+      if (/^\/(?:video|note)\/\d{1,24}$/.test(path)) return url.origin + path
+      const author = /^\/user\/[A-Za-z0-9_-]{1,160}$/.test(path)
+      const feed = /^(?:\/|\/(?:jingxuan|recommend|follow))$/.test(path)
+      const search = /^\/search\/[^/]{1,300}$/.test(path)
+      if (feed || author || search) {
+        const ids = url.searchParams.getAll('modal_id')
+        if (ids.length === 1 && /^\d{1,24}$/.test(ids[0])) return HOME_URL + 'video/' + ids[0]
+      }
+      if (search) {
+        // Reject escaped separators or control characters in a search route.
+        try {
+          if (/[/\\\x00-\x1f\x7f]/.test(decodeURIComponent(path.slice('/search/'.length)))) return null
+        } catch {
+          return null
+        }
+      }
+      return author || search || (feed && path !== '/') ? url.origin + path : null
+    }
+
     /**
-     * The whole panel body: one guest, one home route.
+     * The whole panel body: one guest, with an optional resume URL.
      *
      * The guest is created the way the desktop shell allows: reserve a lease
      * over `dshDesktop.browser`, mount a `<webview>` on `about:blank#<lease>`,
      * and only then navigate. The shell rewrites every webview preference at
      * attach time, so the agent is set on the live guest as well as on the tag.
-     * @param {{ t: any }} props - props.
+     * @param {{ t: any, resume: { url: string | null } }} props - props.
      * @returns {any} the panel body.
      */
-    function FeedTab({ t }) {
+    function FeedTab({ t, resume }) {
       const hostRef = useRef(null)
       const guestRef = useRef(null)
-      const readyRef = useRef(false)
+      const reloadableRef = useRef(false)
+      const reloadingRef = useRef(false)
       const [phase, setPhase] = useState('opening')
       const [detail, setDetail] = useState('')
       const [videos, setVideos] = useState(null)
@@ -261,36 +299,6 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           })
       }, [run])
 
-      /**
-       * Point the live guest at a URL.
-       *
-       * Used for the initial load, for the reload control, and for the links
-       * Douyin asks to open in a new window — the shell denies every popup and
-       * hands the URL back to this panel, so navigating in place is the only way
-       * a click on a video can lead anywhere.
-       * @param {string} url - an https URL on douyin.com.
-       */
-      const navigate = useCallback((url) => {
-        const guest = guestRef.current
-        if (!guest || !readyRef.current) return
-        setPhase('loading')
-        setVideos(null)
-        let result
-        try {
-          result = guest.loadURL(url)
-        } catch (error) {
-          setDetail(String(error?.message ?? error))
-          setPhase('failed')
-          return
-        }
-        Promise.resolve(result).catch((error) => {
-          // A replaced navigation rejects with ERR_ABORTED; that is not a failure.
-          if (String(error?.code ?? error).includes('ERR_ABORTED')) return
-          setDetail(String(error?.message ?? error))
-          setPhase('failed')
-        })
-      }, [])
-
       // Mount the guest once per attempt.
       useEffect(() => {
         const host = hostRef.current
@@ -304,12 +312,55 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
         let lease
         let element
         let navigated = false
+        let activeLoad = null
         const timers = []
 
         const fail = (message) => {
           if (disposed) return
+          reloadableRef.current = false
+          reloadingRef.current = false
           setDetail(message)
           setPhase('failed')
+        }
+
+        function remember(url) {
+          const address = resumeAddress(url)
+          if (activeLoad?.restore) activeLoad.address = address
+          else resume.url = address
+        }
+
+        function returnHome(load) {
+          if (disposed || activeLoad !== load || !load.restore) return
+          // A later commit or another visit must not lose its address.
+          if (resume.url === load.url) resume.url = null
+          void navigate(HOME_URL)
+        }
+
+        async function navigate(url, restore = false) {
+          if (disposed || !element || !navigated) return
+          const load = { url, restore }
+          activeLoad = load
+          setPhase('loading')
+          setVideos(null)
+          try {
+            await element.loadURL(url)
+            if (disposed || activeLoad !== load) return
+            if (restore && 'address' in load) resume.url = load.address
+            activeLoad = null
+            setPhase('ready')
+          } catch (error) {
+            if (disposed || activeLoad !== load) return
+            // A newer navigation can abort this load. Never override it with Home.
+            if (error?.errno === -3 || String(error?.code ?? error).includes('ERR_ABORTED')) {
+              activeLoad = null
+              return
+            }
+            if (restore) returnHome(load)
+            else {
+              activeLoad = null
+              fail(String(error?.message ?? error))
+            }
+          }
         }
 
         /** Apply the in-page identity and layout fix to the current document. */
@@ -351,9 +402,9 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
                 } catch {
                   // Cosmetic only: the bootstrap document stays in history.
                 }
-                guestRef.current = guest
-                readyRef.current = true
-                navigate(HOME_URL)
+                const previous = resumeAddress(resume.url)
+                if (!previous) resume.url = null
+                void navigate(previous ?? HOME_URL, Boolean(previous))
                 // Read the video count once the page settles, to report it. The
                 // page is never reloaded on the strength of that reading: this is
                 // a browser, and a browser does not refresh itself.
@@ -363,18 +414,41 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
                 }, PROBE_MS))
                 return
               }
-              setPhase((current) => (current === 'failed' ? current : 'ready'))
+              reloadableRef.current = true
+              if (!activeLoad && !reloadingRef.current) setPhase((current) => (current === 'failed' ? current : 'ready'))
               tidy()
               probe()
               probeIdentity()
             })
 
+            guest.addEventListener('did-stop-loading', () => {
+              if (disposed || !reloadingRef.current) return
+              reloadingRef.current = false
+              setPhase((current) => (current === 'loading' ? 'ready' : current))
+            })
+
+            // did-navigate is main-frame only; in-page navigation also comes
+            // from iframes, so only the latter needs the isMainFrame check.
+            guest.addEventListener('did-navigate', ({ url, httpResponseCode }) => {
+              if (disposed || !navigated || url?.startsWith('about:blank')) return
+              if (httpResponseCode >= 400 || !douyinPageUrl(url)) {
+                if (activeLoad?.restore) returnHome(activeLoad)
+                else resume.url = null
+                return
+              }
+              remember(url)
+            })
+
             guest.addEventListener('did-navigate-in-page', (event) => {
-              if (!disposed && event?.isMainFrame) tidy()
+              if (disposed || !event?.isMainFrame) return
+              if (navigated && !event.url?.startsWith('about:blank')) remember(event.url)
+              tidy()
             })
 
             guest.addEventListener('did-fail-load', (event) => {
-              if (event?.isMainFrame && event.errorCode !== -3) {
+              // loadURL also rejects on did-fail-load. Only its promise handles
+              // explicit requests so their failure cannot start two fallbacks.
+              if (!disposed && !activeLoad && event?.isMainFrame && event.errorCode !== -3) {
                 fail(`${event.errorCode} ${event.errorDescription ?? ''}`.trim())
               }
             })
@@ -383,7 +457,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
             // this subscription a click on a video simply does nothing.
             if (typeof bridge.onOpenRequested === 'function') {
               const off = bridge.onOpenRequested(reservation.lease, (url) => {
-                if (!disposed && typeof url === 'string' && url.startsWith('https://')) navigate(url)
+                if (!disposed && typeof url === 'string' && url.startsWith('https://')) void navigate(url)
               })
               timers.push({ unref: () => { try { off?.() } catch { /* already gone */ } } })
             }
@@ -400,7 +474,9 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
 
         return () => {
           disposed = true
-          readyRef.current = false
+          activeLoad = null
+          reloadableRef.current = false
+          reloadingRef.current = false
           guestRef.current = null
           for (const timer of timers) {
             if (typeof timer === 'number') clearTimeout(timer)
@@ -414,9 +490,8 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
             void Promise.resolve(bridge.release(released)).catch(() => {})
           }
         }
-        // `attempt` alone remounts; nothing else may, or the guest would reload.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-      }, [attempt, navigate, probe, probeIdentity, run])
+        // resume has stable window scope. A URL update must never remount the guest.
+      }, [attempt, probe, probeIdentity, run, resume])
 
       /**
        * Hand keyboard focus back to the guest.
@@ -434,6 +509,24 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           // A guest that refuses focus simply keeps the previous behaviour.
         }
       }, [])
+
+      function reloadCurrent() {
+        const guest = guestRef.current
+        if (!guest || !reloadableRef.current || reloadingRef.current) return
+        try {
+          if (guest.isLoadingMainFrame()) return
+          reloadingRef.current = true
+          setPhase('loading')
+          setVideos(null)
+          guest.reload()
+          focusGuest()
+        } catch (error) {
+          reloadableRef.current = false
+          reloadingRef.current = false
+          setDetail(String(error?.message ?? error))
+          setPhase('failed')
+        }
+      }
 
       /**
        * True when the guest still announces the application's own product
@@ -487,13 +580,8 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           h('button', {
             className: 'dy-mini',
             type: 'button',
-            disabled: phase === 'unsupported',
-            // Focus goes back to the guest afterwards, otherwise Douyin's own
-            // shortcuts (space, arrows) would land on this button instead.
-            onClick: () => {
-              navigate(HOME_URL)
-              focusGuest()
-            },
+            disabled: phase !== 'ready',
+            onClick: reloadCurrent,
           }, t('feedReload')),
         ),
         h(
@@ -508,6 +596,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
     // client plugin instead, with the mounted component supplying only geometry.
     function createWindowsPanel() {
       const opening = { phase: 'opening', error: '' }
+      const loading = { phase: 'loading', error: '' }
       const ready = { phase: 'ready', error: '' }
       let snapshot = opening
       let target = null
@@ -593,7 +682,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           }
           if (target && panel.reload) {
             panel.reload = false
-            await request(panel, 'reload')
+            panel.state = await request(panel, 'reload')
           }
           if (panel !== session) return
           const bounds = geometry()
@@ -608,7 +697,8 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           }
           if (panel !== session) return
           if (panel.state !== 'opening') restoreTitle(panel)
-          publish(panel.state === 'ready' ? ready : opening)
+          if (panel.reload || panel.state === 'loading') publish(loading)
+          else publish(panel.state === 'ready' ? ready : opening)
         } catch (cause) {
           if (panel === session) {
             // Retry one transient transport failure without throwing away the
@@ -674,6 +764,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           if (snapshot.phase === 'failed' && !session) start()
           else if (snapshot.phase === 'ready' && session) {
             session.reload = true
+            publish(loading)
             wake()
           }
         },
@@ -695,14 +786,15 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       const stage = useRef(null)
       const [{ phase, error }, setState] = useState(panel.getState)
       React.useLayoutEffect(() => panel.attach(stage.current, setState), [panel])
+      const status = phase === 'failed' ? t('feedFailed') + ' · ' + error
+        : t(phase === 'ready' ? 'feedReady' : phase === 'loading' ? 'feedLoading' : 'feedOpening')
 
       return h('div', { className: 'dy-root' },
         h('style', null, CSS),
         h('div', { className: 'dy-bar' },
-          h('span', { className: 'dy-state', role: 'status', title: error },
-            phase === 'failed' ? t('feedFailed') + ' · ' + error : t(phase === 'ready' ? 'feedReady' : 'feedOpening')),
+          h('span', { className: 'dy-state', role: 'status', title: error }, status),
           h('span', { className: 'dy-spacer' }),
-          h('button', { type: 'button', className: 'dy-mini', disabled: phase === 'opening',
+          h('button', { type: 'button', className: 'dy-mini', disabled: phase === 'opening' || phase === 'loading',
             onClick: panel.activate },
             t(phase === 'failed' ? 'feedRetry' : 'feedReload'))),
         h('div', { className: 'dy-stage', ref: stage }))
@@ -714,9 +806,9 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
      * The panel behind the sidebar entry.
      * @returns {any} the page.
      */
-    function DouyinPage({ t, panel }) {
+    function DouyinPage({ t, panel, resume }) {
       const windows = window.dshDesktop?.browser && /^Win/i.test(navigator.platform || '')
-      return windows ? h(WindowsFeed, { t, panel }) : h(FeedTab, { t })
+      return windows ? h(WindowsFeed, { t, panel }) : h(FeedTab, { t, resume })
     }
 
     /**
@@ -745,6 +837,8 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
        */
       apply(ctx) {
         const panel = createWindowsPanel()
+        // Lives across main-slot unmounts, but only in this client plugin instance.
+        const resume = { url: null }
         if (window.dshDesktop?.browser && /^Win/i.test(navigator.platform || '')) {
           ctx.effect(() => {
             window.addEventListener('pagehide', panel.pagehide)
@@ -787,7 +881,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           () => ctx.slots.inject('main', () => ctx.slots.register({
             name: 'main',
             key: PANEL_ID,
-            inject: () => ({ t: translate, panel }),
+            inject: () => ({ t: translate, panel, resume }),
           }, DouyinPage)),
           'dsh-douyin: main panel',
         )

@@ -6,7 +6,10 @@
 // stub. Rejection paths are covered here, plus the admitted happy path through
 // `/status` (which drives the real CLI when it is installed).
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import { apply, inject } from '../index.js'
+import { nativePanels } from '../native-panel.js'
 
 function mount(connection) {
   let route
@@ -102,5 +105,49 @@ const fixed = JSON.parse(raw.replace(rewrite, '$1"$2"'))
 if (fixed.data.item_list[0].item_id !== '7300000000000000001') throw new Error('id rewrite failed')
 if (fixed.data.item_list[0].digg_count !== 12345) throw new Error('id rewrite touched a counter')
 console.log('big-id rewrite OK')
+
+if (process.platform === 'win32' && ['x64', 'arm64'].includes(process.arch)) {
+  const id = '00000000-0000-4000-8000-000000000001'
+  const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), exitCode: null })
+  const commands = []
+  child.stdin.on('data', chunk => commands.push(String(chunk)))
+  child.stdin.once('finish', () => {
+    child.exitCode = 0
+    child.stdout.end()
+    child.emit('close')
+  })
+  const panels = nativePanels(viewId => { assert.equal(viewId, id); return child })
+  const call = async (action, bounds) => {
+    const req = {
+      method: 'POST', headers: { 'x-dsh-douyin': 'panel', 'content-type': 'application/json' },
+      *[Symbol.asyncIterator]() { yield JSON.stringify({ id, action, bounds }) },
+    }
+    let response
+    await panels.handle(req, null, (_, status, body) => { response = { status, ...body } })
+    assert.ok(response, 'panel request must send a response')
+    return response
+  }
+  try {
+    assert.equal((await call('open')).state, 'opening')
+    assert.equal((await call('reload')).state, 'opening', 'startup must not reload')
+    assert.deepEqual(commands, [])
+    child.stdout.write('attached\nready\n')
+    assert.equal((await call('reload')).state, 'loading')
+    assert.equal((await call('reload')).state, 'loading')
+    assert.equal((await call('layout', [0, 0, 0, 0])).state, 'loading')
+    assert.deepEqual(commands, ['reload\n', '0 0 0 0\n'])
+    child.stdout.write('ready\n')
+    assert.equal((await call('reload')).state, 'loading', 'completion should allow another reload')
+    child.stdout.write('error Navigation failed\n')
+    assert.deepEqual(await call('reload'), { status: 200, state: 'failed', ok: false, error: 'Navigation failed' })
+    assert.deepEqual(commands, ['reload\n', '0 0 0 0\n', 'reload\n'])
+    console.log('Windows Host gates reload until native completion and preserves failure state')
+  } finally {
+    panels.dispose()
+    await new Promise(resolve => setImmediate(resolve))
+  }
+} else {
+  console.log('Windows native command test skipped on this platform')
+}
 
 console.log('OK')

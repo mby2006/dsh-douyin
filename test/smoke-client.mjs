@@ -75,14 +75,40 @@ function createWebview() {
     parentNode: null,
     agent: undefined,
     loaded: [],
+    reloaded: [],
+    url: undefined,
+    loading: false,
     cleared: false,
     focused: false,
     scripts: [],
     setAttribute(name, value) { this.attrs[name] = value },
     addEventListener(type, fn) { (handlers[type] ??= []).push(fn) },
-    dispatch(type, event) { for (const fn of handlers[type] ?? []) fn(event) },
+    dispatch(type, event) {
+      if (event?.isMainFrame && event.url) this.url = event.url
+      if (type === 'dom-ready' || type === 'did-stop-loading') this.loading = false
+      for (const fn of handlers[type] ?? []) fn(event)
+    },
+    pending: [],
+    manual: false,
     setUserAgent(agent) { this.agent = agent },
-    loadURL(url) { this.loaded.push(url); return Promise.resolve() },
+    loadURL(url) {
+      this.loaded.push(url)
+      this.url = url
+      this.loading = true
+      if (!this.manual) return Promise.resolve()
+      return new Promise((resolve, reject) => { this.pending.push({ url, resolve, reject }) })
+    },
+    holdLoads() { this.manual = true },
+    autoLoads() { this.manual = false },
+    finishLoad(outcome) {
+      const entry = this.pending.shift()
+      if (!entry) throw new Error('no pending load')
+      if (outcome instanceof Error) entry.reject(outcome)
+      else entry.resolve()
+      return entry.url
+    },
+    reload() { this.reloaded.push(this.url) },
+    isLoadingMainFrame() { return this.loading },
     clearHistory() { this.cleared = true },
     focus() { this.focused = true },
     executeJavaScript(code) { this.scripts.push(code); return Promise.resolve(1) },
@@ -245,6 +271,8 @@ if (guest.loaded.length !== 0) throw new Error('navigated before the guest was r
 // The popup bridge must be subscribed: without it a click on a video does nothing.
 if (calls.open.length !== 1 || calls.open[0] !== 'lease-1') throw new Error(`open-request bridge not subscribed: ${JSON.stringify(calls.open)}`)
 
+// Hold the first site load so the toolbar can be probed while it is in flight.
+guest.holdLoads()
 guest.dispatch('dom-ready', {})
 await new Promise((resolve) => setImmediate(resolve))
 
@@ -259,6 +287,16 @@ if (typeof guest.attrs.useragent !== 'string' || /Harness|Electron/i.test(guest.
   throw new Error(`tag agent is not a clean Chrome agent: ${guest.attrs.useragent}`)
 }
 console.log('guest agent:', guest.agent)
+
+// The toolbar must not reload the bootstrap or the unfinished first load.
+const reloadButton = lastButtons.find((props) => props.children === '刷新')
+reloadButton.onClick()
+reloadButton.onClick()
+if (guest.reloaded.length) throw new Error('reload fired before the site loaded')
+if (guest.loaded.length !== 1) throw new Error('reload replaced an unfinished first load')
+guest.finishLoad()
+guest.autoLoads()
+await new Promise((resolve) => setImmediate(resolve))
 
 // A second document (the Douyin page itself) must inject the identity + fit script.
 guest.dispatch('dom-ready', {})
@@ -298,7 +336,8 @@ console.log('popup request navigates in place')
 // A navigation Douyin makes on its own must never trigger a second navigation:
 // with one page there is nothing to sync, so these events only re-run the sweep.
 const afterPopup = guest.loaded.length
-guest.dispatch('did-navigate', { isMainFrame: true, url: 'https://www.douyin.com/jingxuan?from=nav' })
+// did-navigate is main-frame only: it carries no isMainFrame field.
+guest.dispatch('did-navigate', { url: 'https://www.douyin.com/jingxuan?from=nav' })
 await new Promise((resolve) => setImmediate(resolve))
 if (guest.loaded.length !== afterPopup) throw new Error('a guest-driven navigation re-navigated the guest')
 
@@ -313,17 +352,22 @@ if (!source.includes(`const HOME_URL = '${HOME}'`)) throw new Error('the home ro
 if (source.includes('ROUTES')) throw new Error('the multi-route table is still referenced')
 console.log('no tab strip, one home route')
 
-// Reload is the browser's reload: back to the site's own address, then focus
-// returns to the guest so the site's shortcuts keep working.
+// Native browser reload honors the current URL, including an in-page change.
 const beforeReload = guest.loaded.length
-const reloadButton = lastButtons.find((props) => props.children === '刷新')
-if (!reloadButton) throw new Error('no reload control')
+const current = guest.url
+guest.loading = true
 reloadButton.onClick()
-await new Promise((resolve) => setImmediate(resolve))
-if (guest.loaded.at(-1) !== HOME) throw new Error(`reload navigated to ${guest.loaded.at(-1)}`)
-if (guest.loaded.length !== beforeReload + 1) throw new Error('reload navigated more than once')
+if (guest.reloaded.length) throw new Error('reload interrupted a main-frame navigation')
+guest.loading = false
+reloadButton.onClick()
+reloadButton.onClick()
+if (guest.reloaded.length !== 1 || guest.reloaded[0] !== current) throw new Error('did not reload the current page exactly once')
+if (guest.loaded.length !== beforeReload) throw new Error('reload should not navigate to an explicit URL')
 if (guest.focused !== true) throw new Error('reload did not hand focus back to the guest')
-console.log('reload returns home and refocuses the guest')
+guest.dispatch('did-stop-loading', {})
+reloadButton.onClick()
+if (guest.reloaded.length !== 2 || guest.reloaded[1] !== current) throw new Error('reload stayed locked after the page stopped loading')
+console.log('current-page reload, duplicate suppression and guest focus OK')
 
 if (lastButtons.length !== 1 || lastButtons[0].children !== '刷新') throw new Error('expected only the reload button')
 for (const gone of ['在浏览器打开', '收藏', '账号', '影院']) {
@@ -364,5 +408,125 @@ await new Promise((resolve) => setImmediate(resolve))
 if (calls.release.length !== 1 || calls.release[0] !== 'lease-1') throw new Error(`lease not released: ${JSON.stringify(calls.release)}`)
 if (guest.parentNode !== null) throw new Error('guest left in the DOM')
 console.log('lease + navigation OK')
+
+// ─── Electron resume: one plugin instance reopens the last safe address ────
+const tick = () => new Promise((resolve) => setImmediate(resolve))
+const VIDEO = 'https://www.douyin.com/video/7626344394804120686'
+
+/** Mount the panel, finish the bootstrap and return the newest guest. */
+async function openFeed() {
+  await mountPage()
+  const newest = created.at(-1)
+  newest.dispatch('dom-ready', {})
+  await tick()
+  await tick()
+  return newest
+}
+
+function checkRestored(input, expected, label) {
+  face.resume.url = input
+  return openFeed().then((guest) => {
+    if (guest.loaded[0] !== expected) {
+      throw new Error(`${label ?? input}: opened ${guest.loaded[0]}, expected ${expected}`)
+    }
+    cleanups.at(-1)()
+    return guest
+  })
+}
+
+// The previous visit ended on a video detail page.
+{
+  const reopened = await openFeed()
+  if (reopened.loaded[0] !== VIDEO) throw new Error(`resume opened ${reopened.loaded[0]}`)
+  if (reopened.loaded.includes(HOME)) throw new Error('resume must not pass through home first')
+  // A canonical redirect during the restore is what the next visit keeps.
+  reopened.dispatch('did-navigate', { url: 'https://www.douyin.com/video/7000000000000000001', httpResponseCode: 200 })
+  await tick()
+  cleanups.at(-1)()
+  await tick()
+  const third = await openFeed()
+  if (third.loaded[0] !== 'https://www.douyin.com/video/7000000000000000001') {
+    throw new Error(`redirected restore kept ${third.loaded[0]}`)
+  }
+  cleanups.at(-1)()
+  console.log('resume reopens the last detail page and its canonical redirect')
+}
+
+// Only exact origins, https, known routes and no credentials are replayed; the
+// query string never survives.
+for (const [input, expected, label] of [
+  ['https://www.douyin.com/video/7300000000000000001?from=timeline&utm_source=x#top', 'https://www.douyin.com/video/7300000000000000001', 'query and fragment stripped'],
+  ['https://www.douyin.com/jingxuan?modal_id=7626344394804120686&source=feed', 'https://www.douyin.com/video/7626344394804120686', 'modal_id becomes a video route'],
+  ['https://www.douyin.com/user/MS4wLjABAAAA_test', 'https://www.douyin.com/user/MS4wLjABAAAA_test', 'author page'],
+  ['https://www.douyin.com/search/%E7%8C%AB', 'https://www.douyin.com/search/%E7%8C%AB', 'search page'],
+  ['https://www.douyin.com.evil.test/video/7300000000000000001', HOME, 'look-alike host'],
+  ['https://www.douyin.com@evil.test/video/7300000000000000001', HOME, 'credential trick'],
+  ['http://www.douyin.com/video/7300000000000000001', HOME, 'plain http'],
+  ['https://user:pass@www.douyin.com/video/7300000000000000001', HOME, 'embedded credentials'],
+  ['https://www.douyin.com/search/a%2Fb', HOME, 'escaped separator in search'],
+  ['https://www.douyin.com/', HOME, 'the bare feed is home'],
+]) {
+  await checkRestored(input, expected, label)
+}
+console.log('resume address allowlist and sanitising OK')
+
+// A restore that fails falls back to home exactly once, even though both the
+// rejected promise and did-fail-load report the same failure.
+{
+  face.resume.url = 'https://www.douyin.com/video/7300000000000000002'
+  await mountPage()
+  const failing = created.at(-1)
+  failing.holdLoads()
+  failing.dispatch('dom-ready', {})
+  await tick()
+  if (failing.loaded.length !== 1 || failing.loaded[0] !== face.resume.url) throw new Error('restore did not start')
+  failing.finishLoad(Object.assign(new Error('net::ERR_CONNECTION_RESET'), { code: 'ERR_CONNECTION_RESET' }))
+  await tick()
+  if (failing.loaded[1] !== HOME) throw new Error('failed restore did not fall back to home')
+  failing.dispatch('did-fail-load', { isMainFrame: true, errorCode: -105, errorDescription: 'NAME_NOT_RESOLVED' })
+  await tick()
+  if (failing.loaded.filter((url) => url === HOME).length !== 1) throw new Error('duplicate failure started a second fallback')
+  failing.finishLoad()
+  await tick()
+  if (face.resume.url !== null) throw new Error(`failed restore kept the address: ${face.resume.url}`)
+  cleanups.at(-1)()
+  await tick()
+  console.log('failed restore falls back to home once')
+}
+
+// An HTTP error committed at the restored address also falls back, once.
+{
+  face.resume.url = 'https://www.douyin.com/video/7300000000000000003'
+  await mountPage()
+  const notFound = created.at(-1)
+  notFound.holdLoads()
+  notFound.dispatch('dom-ready', {})
+  await tick()
+  notFound.dispatch('did-navigate', { url: 'https://www.douyin.com/video/7300000000000000003', httpResponseCode: 404 })
+  await tick()
+  if (notFound.loaded[1] !== HOME) throw new Error('a 404 restore did not fall back to home')
+  notFound.finishLoad()
+  await tick()
+  notFound.finishLoad()
+  await tick()
+  if (notFound.loaded.filter((url) => url === HOME).length !== 1) throw new Error('a 404 restore fell back twice')
+  cleanups.at(-1)()
+  await tick()
+  console.log('a 404 at the restored address falls back to home once')
+}
+
+// An iframe route or a page the user left on must not hijack the resume address.
+{
+  const withIframe = await checkRestored('https://www.douyin.com/video/7300000000000000004', 'https://www.douyin.com/video/7300000000000000004', 'iframe baseline')
+  withIframe.dispatch('did-navigate-in-page', { isMainFrame: false, url: 'https://www.douyin.com/video/7300000000000000005' })
+  await tick()
+  const reopened = await openFeed()
+  if (reopened.loaded[0] !== 'https://www.douyin.com/video/7300000000000000004') {
+    throw new Error(`an iframe route leaked into the resume address: ${reopened.loaded[0]}`)
+  }
+  cleanups.at(-1)()
+  await tick()
+  console.log('iframe routes never become the resume address')
+}
 
 console.log('OK')
