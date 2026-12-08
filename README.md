@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/mby2006/dsh-douyin"><img src="https://img.shields.io/github/stars/mby2006/dsh-douyin?logo=github&label=Stars" alt="GitHub stars"></a>
+  <a href="https://www.npmjs.com/package/dsh-douyin-webview"><img src="https://img.shields.io/npm/v/dsh-douyin-webview?logo=npm&label=npm" alt="npm version"></a>
   <img src="https://img.shields.io/badge/dsh-plugin-purple" alt="DSH plugin">
   <img src="https://img.shields.io/badge/Windows-x64%20%7C%20arm64-0078D6?logo=windows&logoColor=fff" alt="Windows">
   <img src="https://img.shields.io/badge/license-MIT-65a30d?style=flat" alt="MIT license">
@@ -109,7 +110,15 @@ return h(windows ? WindowsFeed : FeedTab, { t })
 
 ## 安装
 
-**从 GitHub 安装**：
+**从 npm 安装**（推荐：不必克隆仓库，走 npm 的 CDN 与国内镜像）：
+
+```sh
+dsh plugin --profile desktop add dsh-douyin-webview
+```
+
+包页：[npmjs.com/package/dsh-douyin-webview](https://www.npmjs.com/package/dsh-douyin-webview)，当前版本 `0.2.1`。包内已含 `native/win-x64/` 的可执行文件与两个 DLL。
+
+**或从 GitHub 装源码**：
 
 ```sh
 dsh plugin --profile desktop add github:mby2006/dsh-douyin
