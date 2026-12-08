@@ -3,14 +3,17 @@
 //   node test/smoke-host.mjs
 //
 // The real cookie-authenticated browser path cannot be reproduced in this Node
-// stub. Verify only rejection paths here, including 404 after simulated admission.
+// stub. Rejection paths are covered here, plus the admitted happy path through
+// `/status` (which drives the real CLI when it is installed).
 import assert from 'node:assert/strict'
 import { apply, inject } from '../index.js'
 
 function mount(connection) {
   let route
   apply({
-    connection,
+    // The plugin reads the service through `ctx.get('connection')`, never
+    // `ctx.connection`, so a composition without the service still loads.
+    get(name) { return name === 'connection' ? connection : undefined },
     effect(fn) { const dispose = fn(); return () => dispose?.() },
     webServer: {
       register(candidate) { route = candidate; return () => { route = null } },
@@ -40,13 +43,14 @@ function expectRejection(label, response, status, code) {
   console.log(`${label}: ${response.status}`)
 }
 
-assert.deepEqual(inject, ['webServer', 'connection'])
+assert.deepEqual(inject, ['webServer'], 'connection must not be injected: a host without it would drop the plugin')
 const anonymous = mount({
   requestRejection(req) {
     return req.headers['sec-fetch-site'] === 'cross-site' ? 403 : 401
   },
 })
 const admitted = mount({ requestRejection: () => undefined })
+const throwing = mount({ requestRejection() { throw new Error('admission exploded') } })
 const fallback = mount()
 const loopback = { host: '127.0.0.1:12345' }
 console.log('route OK')
@@ -56,12 +60,29 @@ expectRejection('cross-site (host admission)', await anonymous('status', crossSi
 expectRejection('cross-site (fallback)', await fallback('status', crossSite), 403, 'FOREIGN_ORIGIN')
 expectRejection('same-origin without credentials', await anonymous('status', { ...loopback, 'sec-fetch-site': 'same-origin' }), 401, 'NOT_ADMITTED')
 expectRejection('loopback without credentials', await anonymous('status', loopback), 401, 'NOT_ADMITTED')
+expectRejection('admission threw', await throwing('status', loopback), 403, 'NOT_ADMITTED')
 
-// A permissive host and a host without admission must both hit the local guard.
-for (const [mode, call] of [['after admission', admitted], ['fallback', fallback]]) {
-  expectRejection(`Host: evil.com (${mode})`, await call('status', { host: 'evil.com' }), 403, 'INVALID_HOST')
-  expectRejection(`missing Host (${mode})`, await call('status'), 403, 'INVALID_HOST')
+// Without an admission service the plugin's own Host rule is the only fence, so
+// both a foreign Host and a missing one must stop here.
+for (const [label, headers] of [['Host: evil.com', { host: 'evil.com' }], ['missing Host', {}]]) {
+  expectRejection(`${label} (fallback)`, await fallback('status', headers), 403, 'INVALID_HOST')
 }
+
+// With admission answering, the host's fence has already judged the Host — and
+// it accepts authorities this plugin deliberately does not (a LAN bind, the
+// configured trusted hosts). Re-checking loopback here would refuse those, so
+// the request reaches the router: an unknown action answers 404.
+assert.equal((await admitted('nope', { host: 'evil.com' })).status, 404, 'admitted request should reach the router')
+console.log('admission owns the Host judgement: 404 past it')
+
+// The admitted happy path — the assertion the old test had and this one lost.
+const ok = await admitted('status', { ...loopback, 'sec-fetch-site': 'same-origin' })
+assert.equal(ok.status, 200, `admitted /status must answer 200: ${ok.status} ${ok.body.slice(0, 200)}`)
+const okBody = JSON.parse(ok.body)
+assert.equal(okBody.ok, true, 'admitted /status must report ok')
+assert.equal(typeof okBody.runtime?.type, 'string', 'status has no runtime report')
+assert.equal(typeof okBody.shellUa, 'string', 'status has no request user agent')
+console.log(`admitted /status: 200 (cli found=${okBody.cli?.found})`)
 
 for (const host of ['127.0.0.1', '127.0.0.1:12345', 'localhost', 'localhost:12345', '[::1]', '[::1]:12345']) {
   assert.equal((await admitted('nope', { host })).status, 404, `unknown route on ${host}`)

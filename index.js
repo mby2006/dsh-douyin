@@ -144,29 +144,60 @@ function sendJson(res, status, body) {
 }
 
 /**
+ * True for a `Host` header naming this machine's loopback interface.
+ *
+ * Only used when the host exposes no admission service. With admission present
+ * the host's own fence decides, and it accepts more authorities than this.
+ * @param {string | undefined} value - verbatim `Host` header.
+ * @returns {boolean} whether it is a loopback authority.
+ */
+function isLoopbackHost(value) {
+  return typeof value === 'string' && /^(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]+)?$/i.test(value)
+}
+
+/**
  * Answer one plugin API request.
  * @param {import('node:http').IncomingMessage} req - the request.
  * @param {import('node:http').ServerResponse} res - the response.
  */
 async function handle(req, res, panels, ctx) {
-  const connection = ctx.connection
-  const rejection = typeof connection?.requestRejection === 'function'
-    ? connection.requestRejection(req)
-    : undefined
-  if (rejection !== undefined) {
-    sendJson(res, rejection, { ok: false, error: { code: 'NOT_ADMITTED', message: '请求未被宿主准入。' } })
-    return
+  // `ctx.get` rather than `ctx.connection`: this plugin must still load on a
+  // composition that carries a web server but no browser-connection service, so
+  // `connection` is not declared in `inject` and is read defensively here.
+  const connection = typeof ctx.get === 'function' ? ctx.get('connection') : undefined
+  const admit = typeof connection?.requestRejection === 'function'
+    ? connection.requestRejection.bind(connection)
+    : null
+
+  if (admit === null) {
+    // No admission service: this plugin's own guards are the only fence, so the
+    // loopback Host rule has to run here. It is deliberately NOT applied when
+    // admission answers, because that fence is the stricter one — it also
+    // accepts the host's configured trusted authorities and bind address, which
+    // a loopback-only rule would wrongly refuse (a LAN bind or a remote mode
+    // would lose the panel).
+    if (!isLoopbackHost(req.headers.host)) {
+      sendJson(res, 403, { ok: false, error: { code: 'INVALID_HOST', message: '只接受回环地址的 Host。' } })
+      return
+    }
+  } else {
+    // Fail closed: an admission service that throws has not vouched for this
+    // request, and a 500 that leaks the stack is worse than a plain refusal.
+    let rejection
+    try {
+      rejection = admit(req)
+    } catch {
+      sendJson(res, 403, { ok: false, error: { code: 'NOT_ADMITTED', message: '请求未被宿主准入。' } })
+      return
+    }
+    if (rejection !== undefined) {
+      sendJson(res, rejection, { ok: false, error: { code: 'NOT_ADMITTED', message: '请求未被宿主准入。' } })
+      return
+    }
   }
 
-  // Independently restrict the route to loopback Host values, even if the
-  // host admission service is unavailable or trusts additional bind addresses.
-  const host = req.headers.host
-  if (typeof host !== 'string' || !/^(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]+)?$/i.test(host)) {
-    sendJson(res, 403, { ok: false, error: { code: 'INVALID_HOST', message: '只接受回环地址的 Host。' } })
-    return
-  }
-
-  // Keep the fetch metadata check as a fallback for hosts without admission.
+  // Fetch metadata is cheap and stays a second layer in both cases: a host that
+  // admitted the request has already refused `cross-site`, and this repeats it.
   const site = req.headers['sec-fetch-site']
   if (typeof site === 'string' && site !== 'same-origin' && site !== 'none') {
     sendJson(res, 403, { ok: false, error: { code: 'FOREIGN_ORIGIN', message: '只接受本应用页面发起的请求。' } })
@@ -255,7 +286,10 @@ const runtime = {
 }
 
 /** @type {string[]} */
-export const inject = ['webServer', 'connection']
+// `connection` is read through `ctx.get` inside the handler rather than injected:
+// injecting it would stop this plugin from loading at all on a composition that
+// has a web server but no browser-connection service.
+export const inject = ['webServer']
 
 /**
  * Mount the Douyin API on the Host's own HTTP server.
