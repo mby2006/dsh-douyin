@@ -70,7 +70,9 @@ error <text>      失败原因（会把消息原样送到面板状态行）
 
 - `SetWindowLongPtrW(hwnd, GWL_HWNDPARENT, dshWindow)` —— 面板跟随宿主的 Z 序组、宿主最小化时一起隐藏、不进任务栏和 Alt+Tab
 - 坐标：渲染进程送 **CSS 像素**（相对视口），原生侧 `ClientToScreen` 转屏幕坐标。**不能用设备像素**：进程是 DPI 不感知的，Windows 会虚拟化它的坐标系
-- `bounds` 为空（`[0,0,0,0]`）或被裁到宿主客户区之外时隐藏窗口，否则 `SWP_SHOWWINDOW` + 设置 `controller.Bounds`
+- 原生端约每 33 ms 重新读取宿主客户区和屏幕位置，不用等网页的 `layout` 心跳。位置改变才移动窗口、通知 WebView2，尺寸改变才重设 `controller.Bounds`
+- Windows 交互式移动或缩放期间暂时隐藏原生窗口，结束后马上按最新位置恢复，避免两个独立窗口不同步而晃动。该操作不导航、不重建 WebView2
+- `bounds` 为空（`[0,0,0,0]`）、被裁到宿主客户区之外，或宿主最小化／隐藏时也隐藏原生窗口
 - 窗口不做 owner 校验以外的信任：`FindWindow("Chrome_WidgetWin_1", "DSH Douyin <guid>")` 找到窗口后，还要 `QueryFullProcessImageName` 确认 owner 进程是 `DeepSeek Harness.exe`，否则拒绝挂载
 
 ### profile 与登录态

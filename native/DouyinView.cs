@@ -21,6 +21,11 @@ using Microsoft.Web.WebView2.Core;
 internal static class DouyinView {
     const string Home = "https://www.douyin.com/";
     const int GWL_HWNDPARENT = -8;
+    const uint EVENT_SYSTEM_MOVESIZESTART = 0x000A;
+    const uint EVENT_SYSTEM_MOVESIZEEND = 0x000B;
+    const uint WINEVENT_OUTOFCONTEXT = 0;
+    const uint SWP_NOSIZE = 0x0001;
+    const uint SWP_NOMOVE = 0x0002;
     const uint SWP_NOZORDER = 0x0004;
     const uint SWP_NOACTIVATE = 0x0010;
     const uint SWP_SHOWWINDOW = 0x0040;
@@ -28,11 +33,21 @@ internal static class DouyinView {
 
     static CoreWebView2Controller controller;
     static Form surface;
-    static System.Windows.Forms.Timer watchdog;
+    static System.Windows.Forms.Timer layoutTimer;
     static IntPtr parent;
     static Rectangle bounds;
+    // null before the first placement, Empty once hidden, otherwise screen coordinates.
+    static Rectangle? positioned;
+    static IntPtr moveSizeHook;
+    static readonly WinEventProc moveSizeCallback = OnMoveSize;
+    static bool movingOrSizing;
     static bool closing;
 
+    delegate void WinEventProc(IntPtr hook, uint type, IntPtr window, int objectId, int childId, uint threadId, uint eventTime);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEventProc callback, uint pid, uint threadId, uint flags);
+    [DllImport("user32.dll")]
+    static extern bool UnhookWinEvent(IntPtr hook);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr FindWindow(string windowClass, string title);
     [DllImport("user32.dll")]
@@ -46,7 +61,9 @@ internal static class DouyinView {
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool QueryInformationJobObject(IntPtr job, int infoClass, out uint value, int size, IntPtr length);
     [DllImport("user32.dll")]
-    static extern bool IsWindow(IntPtr window);
+    static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")]
     static extern bool GetClientRect(IntPtr window, out NativeRect area);
     [DllImport("user32.dll")]
@@ -83,8 +100,10 @@ internal static class DouyinView {
         } catch (Exception) { }
     }
 
-    static void Finish(string error) {        if (closing) return;
+    static void Finish(string error) {
+        if (closing) return;
         closing = true;
+        layoutTimer.Stop();
         if (error != null) {
             Console.WriteLine("error " + error.Replace('\n', ' ').Replace('\r', ' '));
             Environment.ExitCode = 1;
@@ -95,25 +114,48 @@ internal static class DouyinView {
         Application.ExitThread();
     }
 
-    // Bounds arrive as device pixels relative to the host window's client area.
-    // A top-level window needs screen coordinates, so the origin is translated.
+    // The owner and the overlay are painted independently. Hide the overlay
+    // during the native move/resize loop instead of chasing a moving surface.
+    // Out-of-context WinEvents are delivered on this UI thread.
+    static void OnMoveSize(IntPtr hook, uint type, IntPtr window, int objectId, int childId, uint threadId, uint eventTime) {
+        if (window != parent || closing) return;
+        movingOrSizing = type == EVENT_SYSTEM_MOVESIZESTART;
+        Position();
+        Note(movingOrSizing ? "owner move/resize start" : "owner move/resize end");
+    }
+
+    static void HidePanel() {
+        if (positioned == Rectangle.Empty && !IsWindowVisible(surface.Handle)) return;
+        controller.IsVisible = false;
+        if (SetWindowPos(surface.Handle, IntPtr.Zero, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_HIDEWINDOW))
+            positioned = Rectangle.Empty;
+    }
+
+    // The renderer sends CSS pixels relative to the host's client area. The
+    // screen origin is in this DPI-unaware process's virtualized coordinates.
+    // Moving the host does not change the renderer's rectangle, so follow its
+    // current screen position even between HTTP layout updates.
     static void Position() {
-        if (controller == null) return;
+        if (closing || controller == null) return;
         NativeRect area;
         if (!GetClientRect(parent, out area)) { Finish(null); return; }
         var clipped = Rectangle.Intersect(bounds, Rectangle.FromLTRB(0, 0, area.right, area.bottom));
-        var visible = clipped.Width > 0 && clipped.Height > 0;
-        controller.IsVisible = visible;
-        if (!visible) {
-            SetWindowPos(surface.Handle, IntPtr.Zero, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOZORDER | SWP_HIDEWINDOW);
+        if (movingOrSizing || clipped.Width <= 0 || clipped.Height <= 0 || IsIconic(parent) || !IsWindowVisible(parent)) {
+            HidePanel();
             return;
         }
         var origin = new POINT { x = clipped.X, y = clipped.Y };
         if (!ClientToScreen(parent, ref origin)) { Finish(null); return; }
-        SetWindowPos(surface.Handle, IntPtr.Zero, origin.x, origin.y, clipped.Width, clipped.Height,
-            SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
-        controller.Bounds = new Rectangle(Point.Empty, clipped.Size);
+        var target = new Rectangle(origin.x, origin.y, clipped.Width, clipped.Height);
+        if (positioned == target && IsWindowVisible(surface.Handle)) return;
+        if (!SetWindowPos(surface.Handle, IntPtr.Zero, target.X, target.Y, target.Width, target.Height,
+            SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW)) return;
+        if (!positioned.HasValue || positioned.Value.Size != target.Size)
+            controller.Bounds = new Rectangle(Point.Empty, target.Size);
         controller.NotifyParentWindowPositionChanged();
+        controller.IsVisible = true;
+        positioned = target;
     }
 
     static void Command(string line) {
@@ -147,8 +189,8 @@ internal static class DouyinView {
             }
             if (closing) return;
             int pid;
-            GetWindowThreadProcessId(parent, out pid);
-            if (parent == IntPtr.Zero)
+            uint ownerThread = GetWindowThreadProcessId(parent, out pid);
+            if (ownerThread == 0)
                 throw new InvalidOperationException("Cannot locate the requesting DeepSeek Harness window.");
             var process = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
             if (process == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot identify the desktop window owner.");
@@ -165,6 +207,9 @@ internal static class DouyinView {
             // and disappears with it when the host is minimised.
             step = "panel surface";
             SetWindowLongPtrW(surface.Handle, GWL_HWNDPARENT, parent);
+            moveSizeHook = SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND,
+                IntPtr.Zero, moveSizeCallback, (uint)pid, ownerThread, WINEVENT_OUTOFCONTEXT);
+            if (moveSizeHook == IntPtr.Zero) Note("owner move/resize hook unavailable; using position polling");
 
             var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "DeepSeekHarness", "dsh-douyin", "WebView2");
@@ -196,9 +241,10 @@ internal static class DouyinView {
             }
             controller = created;
             if (closing) { controller.Close(); return; }
-            watchdog.Start(); // only once the controller exists; running it during startup breaks creation
             step = "WebView2 layout";
             Position();
+            if (closing) return;
+            layoutTimer.Start(); // only once the controller exists; running it during startup breaks creation
             step = "WebView2 settings";
             var view = controller.CoreWebView2;
             view.Settings.AreHostObjectsAllowed = false;
@@ -263,11 +309,12 @@ internal static class DouyinView {
         });
         reader.IsBackground = true;
         reader.Start();
-        watchdog = new System.Windows.Forms.Timer { Interval = 1000 };
-        watchdog.Tick += (s, e) => { if (parent != IntPtr.Zero && !IsWindow(parent)) Finish(null); };
+        layoutTimer = new System.Windows.Forms.Timer { Interval = 33 };
+        layoutTimer.Tick += (s, e) => Position();
         surface.Shown += (s, e) => Start(args[0]);
         Application.Run(surface);
-        watchdog.Dispose();
+        if (moveSizeHook != IntPtr.Zero) UnhookWinEvent(moveSizeHook);
+        layoutTimer.Dispose();
         surface.Dispose();
         return Environment.ExitCode;
     }
