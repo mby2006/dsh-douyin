@@ -117,12 +117,16 @@ dsh plugin --profile desktop add github:mby2006/dsh-douyin
 
 仓库里已经带了 `native/win-x64/` 的可执行文件与两个 DLL，**不需要本地编译**。首次安装若提示 `allowBuilds` 授权，按提示重试即可。
 
-**或用预构建包**（不必克隆整个仓库）：
-
-下载 [dsh-douyin-webview-0.2.0.tgz](https://github.com/mby2006/dsh-douyin/releases/download/v0.2.0/dsh-douyin-webview-0.2.0.tgz)，然后：
+**或用预构建包**（不必克隆整个仓库）—— 直接给 Release 地址，装的就是带上一次修复的版本：
 
 ```sh
-dsh plugin --profile desktop add ./dsh-douyin-webview-0.2.0.tgz
+dsh plugin --profile desktop add "https://github.com/mby2006/dsh-douyin/releases/download/v0.2.1/dsh-douyin-webview-0.2.1.tgz"
+```
+
+也可以先下载 [dsh-douyin-webview-0.2.1.tgz](https://github.com/mby2006/dsh-douyin/releases/download/v0.2.1/dsh-douyin-webview-0.2.1.tgz)，再从本地装：
+
+```sh
+dsh plugin --profile desktop add ./dsh-douyin-webview-0.2.1.tgz
 ```
 
 **本地开发**用软链接，改代码不需要重新安装：
