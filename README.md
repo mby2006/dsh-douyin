@@ -105,7 +105,7 @@ return windows ? h(WindowsFeed, { t, panel }) : h(FeedTab, { t, resume })
 - **切回续看（Electron，开发版）**：访客仍随面板释放，但同一个 DSH 窗口内会记住最近停留的抖音视频、笔记、用户或搜索页；切回时重新打开该地址，只保留路径，查询参数和片段会被丢弃。回到首页再离开，下次就打开首页。
 - **登录态留存**：Windows 上 profile 落盘，扫码一次重启仍在；退出抖音账号后重启也保持退出。
 - **窗口跟随宿主**：面板是宿主的附属窗口，跟随其 Z 序，宿主最小化时一起隐藏，不进任务栏和 Alt+Tab。
-- **手动刷新（开发版）**：「刷新」重载当前抖音页面，不主动跳到首页；加载期间不会重复发起刷新。「重试」用于重新打开失效的视图。已发布的 `v0.2.2` 安装包仍是刷新回首页。
+- **手动刷新**：「刷新」重载当前抖音页面，不主动跳到首页；加载期间不会重复发起刷新。「重试」用于重新打开失效的视图。旧版 `v0.2.2` 安装包仍是刷新回首页。
 - **收紧的出口**：导航只放行 `douyin.com` 与 `*.douyin.com`，DevTools / 右键菜单 / 权限请求 / 下载 / 外部协议全部关闭。
 - **中英双语**：走 DSH 的 locale 服务，绑定失败回落内置中文。
 
@@ -129,16 +129,16 @@ dsh plugin --profile desktop add github:mby2006/dsh-douyin
 
 仓库里已经带了 `native/win-x64/` 的可执行文件与两个 DLL，**不需要本地编译**。首次安装若提示 `allowBuilds` 授权，按提示重试即可。
 
-**或安装 `v0.2.2` Release 预构建包**（包含 Windows 切回续看的修复，不必克隆或编译）：
+**或安装 `v0.2.3` Release 预构建包**（包含 Windows 切回续看的修复，不必克隆或编译）：
 
 ```sh
-dsh plugin --profile desktop add "https://github.com/mby2006/dsh-douyin/releases/download/v0.2.2/dsh-douyin-webview-0.2.2.tgz"
+dsh plugin --profile desktop add "https://github.com/mby2006/dsh-douyin/releases/download/v0.2.3/dsh-douyin-webview-0.2.3.tgz"
 ```
 
-也可以先下载 [dsh-douyin-webview-0.2.2.tgz](https://github.com/mby2006/dsh-douyin/releases/download/v0.2.2/dsh-douyin-webview-0.2.2.tgz)，再从本地装：
+也可以先下载 [dsh-douyin-webview-0.2.3.tgz](https://github.com/mby2006/dsh-douyin/releases/download/v0.2.3/dsh-douyin-webview-0.2.3.tgz)，再从本地装：
 
 ```sh
-dsh plugin --profile desktop add ./dsh-douyin-webview-0.2.2.tgz
+dsh plugin --profile desktop add ./dsh-douyin-webview-0.2.3.tgz
 ```
 
 **本地开发**用软链接，改代码不需要重新安装：

@@ -1,6 +1,6 @@
 {
   "name": "dsh-douyin-webview",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "type": "module",
   "description": "Douyin in the DSH main area: on Windows, the WebView2 page stays open when switching panels and the login survives a restart.",
   "keywords": [
