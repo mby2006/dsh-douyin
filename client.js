@@ -45,6 +45,7 @@ window.__ModuleLoader__.load({
       feedOpening: '正在打开抖音…',
       feedLoading: '加载中…',
       feedReady: '已就绪',
+      feedReadyHidden: '页面已加载，窗口暂时隐藏',
       feedReadyCount: '已就绪 · {n} 个视频',
       feedNoVideo: '页面已打开，但暂时没检测到视频',
       feedAgentRefused: 'UA 没改掉，抖音可能会卡在「加载中」',
@@ -62,6 +63,7 @@ window.__ModuleLoader__.load({
       feedOpening: 'Opening Douyin…',
       feedLoading: 'Loading…',
       feedReady: 'Ready',
+      feedReadyHidden: 'Page loaded, window temporarily hidden',
       feedReadyCount: 'Ready · {n} videos',
       feedNoVideo: 'The page opened, but no video was detected yet',
       feedAgentRefused: 'The user agent was not replaced; Douyin may stay on 加载中',
@@ -598,9 +600,12 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       const opening = { phase: 'opening', error: '' }
       const loading = { phase: 'loading', error: '' }
       const ready = { phase: 'ready', error: '' }
+      const readyHidden = { ...ready, hidden: true }
       let snapshot = opening
       let target = null
       let session = null
+      let overlayObserver = null
+      let overlayBlocked = false
 
       function publish(next) {
         if (next === snapshot) return
@@ -617,7 +622,8 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
         })
         const data = await response.json()
         if (!response.ok || !data.ok) throw new Error(data.error || response.statusText)
-        return data.state
+        panel.state = data.state
+        panel.visible = data.visible
       }
 
       function claimTitle(panel) {
@@ -650,12 +656,59 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
         if (panel.openSent) void request(panel, 'close').catch(() => {})
       }
 
+      const overlaySelector = '[role="dialog"], [role="alertdialog"], dialog[open], [role="menu"], [role="listbox"]'
+        + (window.CSS?.supports('selector(:popover-open)') ? ', :popover-open' : '')
+
+      function hasHostOverlay(rect) {
+        // Only look at explicit popup semantics in the host document. The guest
+        // is a separate window; DOM hit-testing cannot tell whether it is covered.
+        for (const overlay of document.querySelectorAll(overlaySelector)) {
+          if (overlay.closest('[hidden], [inert], [aria-hidden="true"], [data-state="closed"], dialog:not([open])')) continue
+          if (!overlay.checkVisibility({ visibilityProperty: true })) continue
+          if (overlay.matches('[aria-modal="true"], dialog:modal')) return true
+          const box = overlay.getBoundingClientRect()
+          if (box.right > Math.max(0, rect.left) && box.left < Math.min(window.innerWidth, rect.right)
+            && box.bottom > Math.max(0, rect.top) && box.top < Math.min(window.innerHeight, rect.bottom)
+            && box.right > box.left && box.bottom > box.top) return true
+        }
+        return false
+      }
+
+      function onOverlayChange() {
+        const el = target?.element
+        if (!el?.isConnected || document.hidden) return
+        const blocked = hasHostOverlay(el.getBoundingClientRect())
+        if (blocked === overlayBlocked) return
+        overlayBlocked = blocked
+        wake()
+      }
+
+      function observeOverlays() {
+        if (overlayObserver) return
+        overlayObserver = new MutationObserver(onOverlayChange)
+        overlayObserver.observe(document.documentElement, {
+          subtree: true, childList: true, attributes: true,
+          attributeFilter: ['role', 'open', 'popover', 'hidden', 'aria-hidden', 'aria-modal', 'inert', 'data-state', 'class', 'style'],
+        })
+        document.addEventListener('toggle', onOverlayChange, true)
+      }
+
+      function stopObservingOverlays() {
+        if (!overlayObserver) return
+        overlayObserver.disconnect()
+        overlayObserver = null
+        overlayBlocked = false
+        document.removeEventListener('toggle', onOverlayChange, true)
+      }
+
       function geometry() {
         const el = target?.element
         if (!el?.isConnected || document.hidden) return [0, 0, 0, 0]
         // CSS pixels, not device pixels: Windows virtualises the DPI-unaware
-        // native process's coordinates. Do not infer occlusion from DOM overlays.
+        // native process's coordinates.
         const rect = el.getBoundingClientRect()
+        overlayBlocked = hasHostOverlay(rect)
+        if (overlayBlocked) return [0, 0, 0, 0]
         const left = Math.max(0, rect.left), top = Math.max(0, rect.top)
         const right = Math.min(window.innerWidth, rect.right), bottom = Math.min(window.innerHeight, rect.bottom)
         if (right - left < 3 || bottom - top < 3) return [0, 0, 0, 0]
@@ -668,43 +721,48 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
         panel.busy = true
         panel.dirty = false
         let starting = !panel.started
-        let sendingLayout = false
+        let polling = false
         let retryDelay = 0
         try {
           if (starting) {
             if (!target) { stop(); return }
             claimTitle(panel)
             panel.openSent = true
-            panel.state = await request(panel, 'open')
+            await request(panel, 'open')
             if (panel !== session) return
             starting = false
             panel.started = true
           }
           if (target && panel.reload) {
             panel.reload = false
-            panel.state = await request(panel, 'reload')
+            await request(panel, 'reload')
           }
           if (panel !== session) return
           const bounds = geometry()
           const key = bounds.join(',')
           if (panel.state !== 'ready' || key !== panel.lastGeometry || Date.now() - panel.lastUpdate >= 5000) {
-            sendingLayout = true
-            panel.state = await request(panel, 'layout', bounds)
-            sendingLayout = false
-            panel.layoutRetry = false
+            polling = true
+            await request(panel, 'layout', bounds)
+            polling = false
             panel.lastGeometry = key
             panel.lastUpdate = Date.now()
+          } else if (target && panel.visible !== undefined) {
+            // Older Hosts omit the field and do not recognize the status action.
+            polling = true
+            await request(panel, 'status')
+            polling = false
           }
+          panel.pollRetry = false
           if (panel !== session) return
           if (panel.state !== 'opening') restoreTitle(panel)
           if (panel.reload || panel.state === 'loading') publish(loading)
-          else publish(panel.state === 'ready' ? ready : opening)
+          else if (!panel.dirty) publish(panel.state === 'ready' ? (panel.visible === false ? readyHidden : ready) : opening)
         } catch (cause) {
           if (panel === session) {
             // Retry one transient transport failure without throwing away the
             // view. An explicit Host rejection (e.g. 410) still requires retry.
-            if (sendingLayout && cause instanceof TypeError && !panel.layoutRetry) {
-              panel.layoutRetry = true
+            if (polling && cause instanceof TypeError && !panel.pollRetry) {
+              panel.pollRetry = true
               retryDelay = 250
             } else {
               starting = false
@@ -749,12 +807,14 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
         attach(element, onState) {
           const mounted = { element, onState }
           target = mounted
+          observeOverlays()
           onState(snapshot)
           if (session) wake()
           else if (snapshot.phase !== 'failed') start()
           return () => {
             if (target !== mounted) return
             target = null
+            stopObservingOverlays()
             if (session) session.reload = false
             wake()
           }
@@ -769,14 +829,19 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           }
         },
         pagehide() {
+          stopObservingOverlays()
           stop()
           publish(opening)
         },
         pageshow(event) {
-          if (event.persisted && target && !session) start()
+          if (event.persisted && target) {
+            observeOverlays()
+            if (!session) start()
+          }
         },
         dispose() {
           target = null
+          stopObservingOverlays()
           stop()
         },
       }
@@ -784,10 +849,10 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
 
     function WindowsFeed({ t, panel }) {
       const stage = useRef(null)
-      const [{ phase, error }, setState] = useState(panel.getState)
+      const [{ phase, error, hidden }, setState] = useState(panel.getState)
       React.useLayoutEffect(() => panel.attach(stage.current, setState), [panel])
       const status = phase === 'failed' ? t('feedFailed') + ' · ' + error
-        : t(phase === 'ready' ? 'feedReady' : phase === 'loading' ? 'feedLoading' : 'feedOpening')
+        : t(phase === 'ready' ? (hidden ? 'feedReadyHidden' : 'feedReady') : phase === 'loading' ? 'feedLoading' : 'feedOpening')
 
       return h('div', { className: 'dy-root' },
         h('style', null, CSS),

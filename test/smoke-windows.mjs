@@ -7,15 +7,30 @@ const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const flush = () => new Promise(resolve => setImmediate(resolve))
 const zero = [0, 0, 0, 0]
 
-function fixture() {
+function fixture({ legacyHost = false } = {}) {
   const requests = []
   const host = new Map()
   const listeners = new Map()
   const timers = new Map()
   const effects = []
-  const observers = new Set()
+  const observers = new Map()
+  const overlays = new Set()
+  const documentListeners = new Map()
   let hooks, definition, page, mounted, nextTimer = 0, nextId = 0, now = 0, held, brokenLayout = false
-  const document = { title: 'Harness', hidden: false, head: {} }
+  const document = {
+    title: 'Harness', hidden: false, head: {}, documentElement: {},
+    querySelectorAll(selector) {
+      return [...overlays].filter(overlay => selector.includes(`[role="${overlay.role}"]`))
+    },
+    addEventListener(name, callback) { documentListeners.set(name, callback) },
+    removeEventListener(name, callback) {
+      assert.equal(documentListeners.get(name), callback)
+      documentListeners.delete(name)
+    },
+  }
+  function notify(root) {
+    for (const [callback, observed] of observers) if (observed === root) callback()
+  }
   const window = {
     __ModuleLoader__: { load(value) { definition = value } },
     dshDesktop: { browser: {} }, innerWidth: 1600, innerHeight: 900,
@@ -38,7 +53,7 @@ function fixture() {
   const require = name => { assert.equal(name, 'react'); return react }
   class MutationObserver {
     constructor(callback) { this.callback = callback }
-    observe() { observers.add(this.callback) }
+    observe(root) { observers.set(this.callback, root) }
     disconnect() { observers.delete(this.callback) }
   }
   const response = (status, body) => ({ ok: status === 200, json: async () => body })
@@ -70,7 +85,8 @@ function fixture() {
       if (panel.state === 'opening') panel.state = 'ready'
     }
     if (action === 'reload' && panel.state === 'ready') panel.state = 'loading'
-    return response(200, { ok: true, state: panel.state })
+    if (legacyHost && action === 'status') return response(400, { error: 'Unknown panel action.' })
+    return response(200, { ok: true, state: panel.state, ...(legacyHost ? {} : { visible: panel.visible ?? null }) })
   }
   new Function('window', 'document', 'navigator', 'crypto', 'MutationObserver', 'Date', 'fetch', 'setTimeout', 'clearTimeout', source)(
     window, document, { platform: 'Win32' }, { randomUUID: () => `panel-${++nextId}` }, MutationObserver,
@@ -80,7 +96,7 @@ function fixture() {
   )
   definition.factory(require).apply({
     effect(setup) { effects.push(setup()) },
-    locale: { register() {}, bind: () => () => '' },
+    locale: { register() {}, bind: () => key => key },
     slots: {
       inject(slot, register) { return register() },
       register(options, component) { if (options.name === 'main') page = { options, component } },
@@ -100,8 +116,26 @@ function fixture() {
       mounted = entry
       return () => { entry.element.isConnected = false; cleanup() }
     },
-    projectTitle(title) { document.title = title; for (const callback of observers) callback() },
+    projectTitle(title) { document.title = title; notify(document.head) },
+    documentListeners, observers,
+    openOverlay(role, { left = 400, modal = false, visible = true } = {}) {
+      const overlay = {
+        role, visible, closed: false,
+        closest(selector) { assert.match(selector, /data-state="closed"/); return this.closed ? this : null },
+        checkVisibility() { return this.visible },
+        matches(selector) { assert.match(selector, /aria-modal/); return modal },
+        getBoundingClientRect() { return { left, right: left + 100, top: 100, bottom: 200 } },
+      }
+      overlays.add(overlay)
+      notify(document.documentElement)
+      return { close({ keepMounted = false } = {}) {
+        if (keepMounted) overlay.closed = true
+        else overlays.delete(overlay)
+        notify(document.documentElement)
+      } }
+    },
     get state() { return mounted.state },
+    get statusLabel() { return render(mounted).children[1].children[0].children[0] },
     click() { render(mounted).children[1].children[2].props.onClick() },
     failNextLayout() { brokenLayout = true },
     hold(match) {
@@ -148,7 +182,7 @@ function fixture() {
   await flush()
   assert.equal(env.host.get('panel-1'), panel)
   assert.deepEqual(panel.bounds, [320, 80, 1180, 720])
-  assert.deepEqual(env.requests.filter(r => r.action !== 'layout').map(r => r.action), ['open'])
+  assert.deepEqual(env.requests.filter(r => r.action !== 'layout' && r.action !== 'status').map(r => r.action), ['open'])
   const releaseLayout = env.hold(r => r.action === 'layout')
   await env.advance(5200) // Hold a heartbeat that started before the click.
   env.click()
@@ -160,7 +194,7 @@ function fixture() {
   await env.advance(0)
   env.click()
   await flush()
-  assert.deepEqual(env.requests.filter(r => r.action !== 'layout').map(r => r.action), ['open', 'reload'])
+  assert.deepEqual(env.requests.filter(r => r.action !== 'layout' && r.action !== 'status').map(r => r.action), ['open', 'reload'])
   assert.equal(env.state.phase, 'loading', 'Host accepting the command is not completion')
   panel.state = 'ready'
   await env.advance(180)
@@ -236,4 +270,96 @@ function fixture() {
   env.dispose()
 }
 
-console.log('Windows panel: park, reuse, heartbeat, race, retry and cleanup OK')
+{
+  const env = fixture()
+  env.mount()
+  await env.advance(0)
+  const panel = env.host.get('panel-1')
+  assert.equal(env.statusLabel, 'feedReady', 'an older helper should retain the normal label')
+
+  // Native owner minimization can hide the view even with unchanged bounds.
+  const layoutCount = env.requests.filter(r => r.action === 'layout').length
+  panel.visible = false
+  await env.advance(180)
+  assert.equal(env.state.phase, 'ready')
+  assert.equal(env.statusLabel, 'feedReadyHidden')
+  assert.equal(env.requests.filter(r => r.action === 'layout').length, layoutCount)
+  panel.visible = true
+  await env.advance(180)
+  assert.equal(env.statusLabel, 'feedReady')
+
+  env.document.hidden = true
+  await env.advance(180)
+  assert.deepEqual(panel.bounds, zero)
+  panel.visible = false
+  await env.advance(180)
+  assert.equal(env.statusLabel, 'feedReadyHidden')
+  env.click()
+  await flush()
+  assert.equal(env.statusLabel, 'feedLoading', 'visibility must not override loading')
+  env.document.hidden = false
+  panel.visible = true
+  panel.state = 'ready'
+  await env.advance(180)
+  assert.equal(env.statusLabel, 'feedReady')
+  env.dispose()
+  await flush()
+}
+
+{
+  const env = fixture({ legacyHost: true })
+  env.mount()
+  await env.advance(5400)
+  assert.equal(env.statusLabel, 'feedReady')
+  assert.equal(env.requests.some(r => r.action === 'status'), false, 'older Hosts must not receive an unknown action')
+  env.dispose()
+  await flush()
+}
+
+{
+  const env = fixture()
+  const leave = env.mount()
+  await env.advance(0)
+  const panel = env.host.get('panel-1')
+  const original = panel.bounds
+  env.openOverlay('status') // Ordinary content is not an overlay.
+  env.openOverlay('menu', { left: 10 }) // Sidebar menu outside the guest.
+  env.openOverlay('dialog', { visible: false })
+  await flush()
+  assert.deepEqual(panel.bounds, original)
+
+  const outer = env.openOverlay('dialog', { modal: true })
+  await flush()
+  assert.deepEqual(panel.bounds, zero)
+  const inner = env.openOverlay('listbox')
+  outer.close()
+  await flush()
+  assert.deepEqual(panel.bounds, zero, 'closing the outer layer must not reveal the view over the remaining dropdown')
+  inner.close({ keepMounted: true })
+  await flush()
+  assert.deepEqual(panel.bounds, original, 'a mounted but closed layer must not keep the view hidden')
+
+  const menu = env.openOverlay('menu')
+  await flush()
+  assert.deepEqual(panel.bounds, zero)
+  env.document.hidden = true
+  menu.close()
+  await env.advance(180)
+  assert.deepEqual(panel.bounds, zero, 'closing the menu while minimized must not show the view')
+  env.document.hidden = false
+  await env.advance(180)
+  assert.deepEqual(panel.bounds, original)
+  assert.equal(env.host.get('panel-1'), panel, 'the last close must restore the same native view')
+
+  const last = env.openOverlay('dialog', { modal: true })
+  leave()
+  last.close()
+  await env.advance(0)
+  assert.deepEqual(panel.bounds, zero, 'closing an overlay must not reveal a detached view')
+  assert.equal(env.observers.size, 0)
+  assert.equal(env.documentListeners.size, 0)
+  env.dispose()
+  await flush()
+}
+
+console.log('Windows panel: park, reuse, visibility, overlay stacking, legacy Host, heartbeat, race, retry and cleanup OK')

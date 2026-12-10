@@ -81,7 +81,9 @@ export function nativePanels(launchView = launchNativeView) {
     child.once('error', (error) => fail(error.message))
     child.once('close', () => fail('Desktop view closed.'))
     createInterface({ input: child.stdout }).on('line', (line) => {
+      if (panel.state === 'failed') return
       if (line === 'attached' || line === 'ready') panel.state = line
+      else if (line === 'visibility shown' || line === 'visibility hidden') panel.visible = line === 'visibility shown'
       else if (line.startsWith('error ')) fail(line.slice(6, 512))
     })
     return panel
@@ -128,8 +130,8 @@ export function nativePanels(launchView = launchNativeView) {
           panel.state = 'loading'
           panel.child.stdin.write('reload\n')
         }
-      } else if (action !== 'open') return send(res, 400, { error: 'Unknown panel action.' })
-      send(res, 200, { ok: panel.state !== 'failed', state: panel.state, error: panel.error })
+      } else if (action !== 'open' && action !== 'status') return send(res, 400, { error: 'Unknown panel action.' })
+      send(res, 200, { ok: panel.state !== 'failed', state: panel.state, visible: panel.visible ?? null, error: panel.error })
     },
   }
 }

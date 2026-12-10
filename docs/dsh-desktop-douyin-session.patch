@@ -1,13 +1,42 @@
 --- a/lib/main.js
 +++ b/lib/main.js
-@@ -18107,7 +18107,9 @@
+@@ -18095,29 +18095,37 @@
+ 	/** @param hostUrl - current authenticated DSH Host, which guests cannot request. */
+ 	constructor(hostUrl) {
+ 		this.hostUrl = hostUrl;
++		// Trusted desktop launch configuration, not an IPC/renderer parameter.
++		const profile = process.env.DSH_DESKTOP_DOUYIN_PROFILE;
++		this.douyinProfile = typeof profile === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(profile)
++			? profile
++			: void 0;
+ 	}
+ 	/**
+-	* Reserve one guest in a workspace's process-lifetime partition.
++	* Reserve one guest in a Host-selected partition.
+ 	* @param owner - authenticated primary application WebContents.
+ 	* @param workspace - workspace identity received over IPC.
+ 	* @returns opaque lease and the partition approved for it.
+ 	*/
+ 	acquire(owner, workspace) {
  		if (typeof workspace !== "string" || workspace.length === 0 || workspace.length > 4096) throw new Error("desktop browser: a workspace storage identity is required");
  		let partition = this.partitions.get(workspace);
  		if (partition === void 0) {
 -			partition = `dsh-sidebar-browser-${randomUUID()}`;
-+			partition = workspace === "dsh-douyin-feed"
-+				? "persist:dsh-douyin-feed"
++			// Only the exact Douyin identity is eligible; all others stay ephemeral.
++			partition = workspace === "dsh-douyin-feed" && this.douyinProfile !== void 0
++				? `persist:dsh-douyin-feed-v1-${this.douyinProfile}`
 +				: `dsh-sidebar-browser-${randomUUID()}`;
  			this.configureSession(session.fromPartition(partition));
  			this.partitions.set(workspace, partition);
  		}
+ 		const lease = randomUUID();
+ 		this.leases.set(lease, {
+ 			owner,
+ 			partition,
+ 			attached: false
+ 		});
+ 		return {
+ 			lease,
+ 			partition
+ 		};
+ 	}

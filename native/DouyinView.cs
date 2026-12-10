@@ -141,8 +141,22 @@ internal static class DouyinView {
     // screen origin is in this DPI-unaware process's virtualized coordinates.
     // Moving the host does not change the renderer's rectangle, so follow its
     // current screen position even between HTTP layout updates.
+    static bool? reportedVisible;
+
     static void Position() {
         if (closing || controller == null) return;
+        ApplyPosition();
+        if (closing) return;
+        // Report native visibility independently of document readiness. The timer
+        // also detects owner minimization/restoration with unchanged CSS bounds.
+        var visible = controller.IsVisible && IsWindowVisible(surface.Handle)
+            && !IsIconic(parent) && IsWindowVisible(parent);
+        if (reportedVisible == visible) return;
+        reportedVisible = visible;
+        Console.WriteLine(visible ? "visibility shown" : "visibility hidden");
+    }
+
+    static void ApplyPosition() {
         NativeRect area;
         if (!GetClientRect(parent, out area)) { Finish(null); return; }
         var clipped = Rectangle.Intersect(bounds, Rectangle.FromLTRB(0, 0, area.right, area.bottom));
