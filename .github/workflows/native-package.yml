@@ -19,7 +19,7 @@ jobs:
           bin=native/macos/DouyinView.app/Contents/MacOS/DouyinView
           lipo -create "$RUNNER_TEMP/DouyinView-x64" "$bin" -output "$RUNNER_TEMP/DouyinView-universal"
           install -m 755 "$RUNNER_TEMP/DouyinView-universal" "$bin"
-          lipo -verify_arch x86_64 arm64 "$bin"
+          lipo "$bin" -verify_arch x86_64 arm64
           codesign --force --sign - native/macos/DouyinView.app
           codesign --verify --strict native/macos/DouyinView.app
           tar -czf "$RUNNER_TEMP/macos.tar.gz" -C native/macos DouyinView.app
