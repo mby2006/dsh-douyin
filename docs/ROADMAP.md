@@ -2,7 +2,11 @@
 
 **按当前仓库源码：5 项中，4 项已实现、1 项已提供宿主补丁但尚未部署。** Windows 已实测当前页刷新、切回续看、窗口隐藏提示和宿主弹层让位；各项剩余验收见下文。Windows 续看已随 [v0.2.2](https://github.com/mby2006/dsh-douyin/releases/tag/v0.2.2) 发布；其余改动的发布状态未核实。
 
-`dsh-douyin` 在 DeepSeek Harness（DSH）主区嵌入抖音网页。Windows 使用独立的 WebView2 进程和磁盘浏览器配置，其他桌面平台通过宿主租用 Electron `<webview>`。以下规划以浏览、切换面板和恢复使用为主，工作量基于当前源码粗估，实际运行效果以验收为准。 [插件定位](../README.md#核心思路) · [会话与登录态](DETAIL.md#会话与登录态)
+已发布版本在 DeepSeek Harness（DSH）主区提供抖音网页。Windows 使用独立的 WebView2 进程和磁盘浏览器配置；已发布版本的其他桌面平台通过宿主租用 Electron `<webview>`。以下规划以浏览、切换面板和恢复使用为主，工作量基于当前源码粗估，实际运行效果以验收为准。 [插件定位](../README.md#核心思路) · [会话与登录态](DETAIL.md#会话与登录态)
+
+## macOS / Linux 原生窗口（用户实测正常，待打包发布）
+
+当前开发版新增独立的 WKWebView（macOS 14+）和 WebKitGTK（Linux）辅助进程，用原生引擎的磁盘配置保留会话，不需要部署下述 Electron 宿主补丁。插件端回归已通过。2026-12-11 用户反馈，两平台独立窗口实测均正常；具体系统配置和逐项用例未记录。预编译产物尚未发布。窗口跟随不在本次实现内。见 [技术方案](NATIVE-WEBVIEW.md)、[macOS 构建](../native/macos/README.md)和 [Linux 构建](../native/linux/README.md)。
 
 ## 优先级总览
 

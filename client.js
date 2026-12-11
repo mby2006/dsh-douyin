@@ -45,6 +45,9 @@ window.__ModuleLoader__.load({
       feedOpening: '正在打开抖音…',
       feedLoading: '加载中…',
       feedReady: '已就绪',
+      feedShowWindow: '显示抖音窗口',
+      feedWindowReady: '抖音在独立窗口中打开',
+      feedWindowHidden: '抖音窗口已隐藏',
       feedReadyHidden: '页面已加载，窗口暂时隐藏',
       feedReadyCount: '已就绪 · {n} 个视频',
       feedNoVideo: '页面已打开，但暂时没检测到视频',
@@ -63,6 +66,9 @@ window.__ModuleLoader__.load({
       feedOpening: 'Opening Douyin…',
       feedLoading: 'Loading…',
       feedReady: 'Ready',
+      feedShowWindow: 'Show Douyin window',
+      feedWindowReady: 'Douyin opens in a separate window',
+      feedWindowHidden: 'Douyin window hidden',
       feedReadyHidden: 'Page loaded, window temporarily hidden',
       feedReadyCount: 'Ready · {n} videos',
       feedNoVideo: 'The page opened, but no video was detected yet',
@@ -594,9 +600,14 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       )
     }
 
-    // The main slot unmounts on navigation. Keep the Windows view under the
-    // client plugin instead, with the mounted component supplying only geometry.
-    function createWindowsPanel() {
+    // Keep the native view across main-slot unmounts. The component supplies
+    // Windows geometry or Linux independent-window visibility intent.
+    const desktopPlatform = window.dshDesktop?.browser && (navigator.platform || '')
+    const separateMode = /^Linux/i.test(desktopPlatform || '') ? 'linux'
+      : /^Mac/i.test(desktopPlatform || '') ? 'darwin' : undefined
+    const nativeDesktop = separateMode || /^Win/i.test(desktopPlatform || '')
+
+    function createNativePanel() {
       const opening = { phase: 'opening', error: '' }
       const loading = { phase: 'loading', error: '' }
       const ready = { phase: 'ready', error: '' }
@@ -617,13 +628,14 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
         const response = await fetch('/douyin-plugin/api/panel', {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-dsh-douyin': 'panel' },
-          body: JSON.stringify({ id: panel.id, action, bounds }),
+          body: JSON.stringify({ id: panel.id, action, bounds, mode: separateMode }),
           keepalive: action === 'close',
         })
         const data = await response.json()
         if (!response.ok || !data.ok) throw new Error(data.error || response.statusText)
         panel.state = data.state
         panel.visible = data.visible
+        panel.loadError = data.loadError
       }
 
       function claimTitle(panel) {
@@ -726,7 +738,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
         try {
           if (starting) {
             if (!target) { stop(); return }
-            claimTitle(panel)
+            if (!separateMode) claimTitle(panel)
             panel.openSent = true
             await request(panel, 'open')
             if (panel !== session) return
@@ -738,6 +750,23 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
             await request(panel, 'reload')
           }
           if (panel !== session) return
+          if (separateMode) {
+            const desired = Boolean(target)
+            polling = true
+            if (panel.lastDesired !== desired || panel.show) {
+              panel.show = false
+              await request(panel, desired ? 'show' : 'hide')
+              panel.lastDesired = desired
+            } else await request(panel, 'status')
+            polling = false
+            panel.pollRetry = false
+            if (panel === session && !panel.dirty) {
+              if (panel.state === 'ready') publish(panel.loadError ? { ...ready, hidden: panel.visible === false, error: panel.loadError } : panel.visible === false ? readyHidden : ready)
+              else if (panel.state === 'loading') publish(loading)
+              else if (Date.now() - panel.openedAt > 30000) throw new Error('Native WebView initialization timed out.')
+            }
+            return
+          }
           const bounds = geometry()
           const key = bounds.join(',')
           if (panel.state !== 'ready' || key !== panel.lastGeometry || Date.now() - panel.lastUpdate >= 5000) {
@@ -775,7 +804,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           if (panel === session) {
             // Parked views still send zero-size heartbeats below the Host's
             // watchdog timeout, without the visible view's fast geometry poll.
-            const pollInterval = target ? 180 : panel.state === 'ready' ? 15000 : 1000
+            const pollInterval = target ? (separateMode ? 750 : 180) : panel.state === 'ready' ? 15000 : 1000
             const delay = panel.dirty ? 0 : retryDelay || pollInterval
             panel.timer = setTimeout(() => { void tick(panel) }, delay)
           } else if (starting && panel.openSent) {
@@ -795,7 +824,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
 
       function start() {
         const id = crypto.randomUUID()
-        const panel = { id, title: 'DSH Douyin ' + id, state: 'opening', lastGeometry: '', lastUpdate: 0 }
+        const panel = { id, title: 'DSH Douyin ' + id, state: 'opening', lastGeometry: '', lastUpdate: 0, openedAt: Date.now() }
         session = panel
         publish(opening)
         // Let the shell's title effect for this navigation commit before open.
@@ -807,7 +836,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
         attach(element, onState) {
           const mounted = { element, onState }
           target = mounted
-          observeOverlays()
+          if (!separateMode) observeOverlays()
           onState(snapshot)
           if (session) wake()
           else if (snapshot.phase !== 'failed') start()
@@ -818,6 +847,11 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
             if (session) session.reload = false
             wake()
           }
+        },
+        show() {
+          if (!separateMode || !target || !session) return
+          session.show = true
+          wake()
         },
         activate() {
           if (!target) return
@@ -835,7 +869,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
         },
         pageshow(event) {
           if (event.persisted && target) {
-            observeOverlays()
+            if (!separateMode) observeOverlays()
             if (!session) start()
           }
         },
@@ -847,18 +881,20 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       }
     }
 
-    function WindowsFeed({ t, panel }) {
+    function NativeFeed({ t, panel }) {
       const stage = useRef(null)
       const [{ phase, error, hidden }, setState] = useState(panel.getState)
       React.useLayoutEffect(() => panel.attach(stage.current, setState), [panel])
       const status = phase === 'failed' ? t('feedFailed') + ' · ' + error
-        : t(phase === 'ready' ? (hidden ? 'feedReadyHidden' : 'feedReady') : phase === 'loading' ? 'feedLoading' : 'feedOpening')
+        : phase === 'ready' && separateMode ? t(hidden ? 'feedWindowHidden' : 'feedWindowReady') + (error ? ' · ' + error : '')
+          : t(phase === 'ready' ? (hidden ? 'feedReadyHidden' : 'feedReady') : phase === 'loading' ? 'feedLoading' : 'feedOpening')
 
       return h('div', { className: 'dy-root' },
         h('style', null, CSS),
         h('div', { className: 'dy-bar' },
           h('span', { className: 'dy-state', role: 'status', title: error }, status),
           h('span', { className: 'dy-spacer' }),
+          separateMode && phase === 'ready' && h('button', { type: 'button', className: 'dy-mini', onClick: panel.show }, t('feedShowWindow')),
           h('button', { type: 'button', className: 'dy-mini', disabled: phase === 'opening' || phase === 'loading',
             onClick: panel.activate },
             t(phase === 'failed' ? 'feedRetry' : 'feedReload'))),
@@ -872,8 +908,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
      * @returns {any} the page.
      */
     function DouyinPage({ t, panel, resume }) {
-      const windows = window.dshDesktop?.browser && /^Win/i.test(navigator.platform || '')
-      return windows ? h(WindowsFeed, { t, panel }) : h(FeedTab, { t, resume })
+      return nativeDesktop ? h(NativeFeed, { t, panel }) : h(FeedTab, { t, resume })
     }
 
     /**
@@ -901,10 +936,10 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
        * @param {any} ctx - the browser plugin context.
        */
       apply(ctx) {
-        const panel = createWindowsPanel()
+        const panel = createNativePanel()
         // Lives across main-slot unmounts, but only in this client plugin instance.
         const resume = { url: null }
-        if (window.dshDesktop?.browser && /^Win/i.test(navigator.platform || '')) {
+        if (nativeDesktop) {
           ctx.effect(() => {
             window.addEventListener('pagehide', panel.pagehide)
             window.addEventListener('pageshow', panel.pageshow)
@@ -913,7 +948,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
               window.removeEventListener('pageshow', panel.pageshow)
               panel.dispose()
             }
-          }, 'dsh-douyin: Windows view lifecycle')
+          }, 'dsh-douyin: native view lifecycle')
         }
 
         let translate = (key) => ZH[key] ?? key

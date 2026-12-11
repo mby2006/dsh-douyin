@@ -1,0 +1,87 @@
+name: Build native plugin package
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify universal app bundle
+        run: |
+          MACOS_ARCH=x86_64 bash native/macos/build.sh
+          cp native/macos/DouyinView.app/Contents/MacOS/DouyinView "$RUNNER_TEMP/DouyinView-x64"
+          MACOS_ARCH=arm64 bash native/macos/build.sh
+          bin=native/macos/DouyinView.app/Contents/MacOS/DouyinView
+          lipo -create "$RUNNER_TEMP/DouyinView-x64" "$bin" -output "$RUNNER_TEMP/DouyinView-universal"
+          install -m 755 "$RUNNER_TEMP/DouyinView-universal" "$bin"
+          lipo -verify_arch x86_64 arm64 "$bin"
+          codesign --force --sign - native/macos/DouyinView.app
+          codesign --verify --strict native/macos/DouyinView.app
+          tar -czf "$RUNNER_TEMP/macos.tar.gz" -C native/macos DouyinView.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-macos
+          path: ${{ runner.temp }}/macos.tar.gz
+  linux:
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+      - name: Build and verify linkage
+        run: |
+          sh native/linux/build.sh
+          file native/linux/DouyinView
+          ldd native/linux/DouyinView | tee "$RUNNER_TEMP/ldd.txt"
+          if grep -q 'not found' "$RUNNER_TEMP/ldd.txt"; then exit 1; fi
+          tar -czf "$RUNNER_TEMP/linux.tar.gz" -C native/linux DouyinView
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/linux.tar.gz
+  package:
+    needs: [macos, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: ${{ runner.temp }}/native
+      - name: Assemble and verify installation tarball
+        run: |
+          for f in test/smoke-*.mjs; do node "$f"; done
+          for arch in x64 arm64; do
+            mkdir -p "native/linux/$arch"
+            tar -xzf "$RUNNER_TEMP/native/native-linux-$arch/linux.tar.gz" -C "native/linux/$arch"
+          done
+          tar -xzf "$RUNNER_TEMP/native/native-macos/macos.tar.gz" -C native/macos
+          mkdir -p "$RUNNER_TEMP/dist" "$RUNNER_TEMP/verify"
+          npm pack --pack-destination "$RUNNER_TEMP/dist"
+          tar -xzf "$RUNNER_TEMP/dist/"*.tgz -C "$RUNNER_TEMP/verify"
+          root="$RUNNER_TEMP/verify/package/native"
+          test -x "$root/linux/x64/DouyinView"
+          test -x "$root/linux/arm64/DouyinView"
+          test -x "$root/macos/DouyinView.app/Contents/MacOS/DouyinView"
+          test -s "$root/macos/DouyinView.app/Contents/Info.plist"
+          test -s "$root/win-x64/DouyinView.exe"
+          (cd "$RUNNER_TEMP/dist" && sha256sum *.tgz > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-douyin-install-package
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error

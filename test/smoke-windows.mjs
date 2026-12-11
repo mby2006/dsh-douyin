@@ -7,7 +7,8 @@ const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const flush = () => new Promise(resolve => setImmediate(resolve))
 const zero = [0, 0, 0, 0]
 
-function fixture({ legacyHost = false } = {}) {
+function fixture({ legacyHost = false, platform = 'Win32' } = {}) {
+  const mode = { 'Linux x86_64': 'linux', MacIntel: 'darwin' }[platform]
   const requests = []
   const host = new Map()
   const listeners = new Map()
@@ -84,12 +85,17 @@ function fixture({ legacyHost = false } = {}) {
       panel.bounds = bounds
       if (panel.state === 'opening') panel.state = 'ready'
     }
+    if (mode && ['show', 'hide'].includes(action)) {
+      assert.equal(payload.mode, mode)
+      panel.visible = action === 'show'
+      if (panel.state === 'opening') panel.state = 'ready'
+    }
     if (action === 'reload' && panel.state === 'ready') panel.state = 'loading'
     if (legacyHost && action === 'status') return response(400, { error: 'Unknown panel action.' })
     return response(200, { ok: true, state: panel.state, ...(legacyHost ? {} : { visible: panel.visible ?? null }) })
   }
   new Function('window', 'document', 'navigator', 'crypto', 'MutationObserver', 'Date', 'fetch', 'setTimeout', 'clearTimeout', source)(
-    window, document, { platform: 'Win32' }, { randomUUID: () => `panel-${++nextId}` }, MutationObserver,
+    window, document, { platform }, { randomUUID: () => `panel-${++nextId}` }, MutationObserver,
     { now: () => now }, fetch,
     (callback, delay) => { timers.set(++nextTimer, { callback, at: now + delay }); return nextTimer },
     id => timers.delete(id),
@@ -136,7 +142,8 @@ function fixture({ legacyHost = false } = {}) {
     },
     get state() { return mounted.state },
     get statusLabel() { return render(mounted).children[1].children[0].children[0] },
-    click() { render(mounted).children[1].children[2].props.onClick() },
+    click() { render(mounted).children[1].children.at(-1).props.onClick() },
+    showWindow() { render(mounted).children[1].children.at(-2).props.onClick() },
     failNextLayout() { brokenLayout = true },
     hold(match) {
       let release
@@ -160,6 +167,33 @@ function fixture({ legacyHost = false } = {}) {
     },
     dispose() { for (const cleanup of effects.reverse()) cleanup?.() },
   }
+}
+
+for (const platform of ['Linux x86_64', 'MacIntel']) {
+  const env = fixture({ platform })
+  const leave = env.mount()
+  await env.advance(0)
+  assert.equal(env.document.title, 'Harness')
+  assert.deepEqual(env.requests.map(r => r.action), ['open', 'show'])
+  assert.equal(env.state.phase, 'ready')
+  env.host.get('panel-1').visible = false // User pressed the native close button.
+  await env.advance(750)
+  assert.equal(env.state.hidden, true)
+  assert.equal(env.requests.at(-1).action, 'status', 'the heartbeat must not reopen the window')
+  env.showWindow()
+  await flush()
+  assert.equal(env.host.get('panel-1').visible, true)
+  leave()
+  await flush()
+  assert.equal(env.host.get('panel-1').visible, false)
+  await env.advance(135000)
+  env.mount()
+  await flush()
+  assert.equal(env.host.get('panel-1').visible, true)
+  assert.equal(env.requests.some(r => r.action === 'layout'), false)
+  env.dispose()
+  await flush()
+  assert.equal(env.host.size, 0)
 }
 
 {
