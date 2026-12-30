@@ -23,6 +23,12 @@ jobs:
           codesign --force --sign - native/macos/DouyinView.app
           codesign --verify --strict native/macos/DouyinView.app
           tar -czf "$RUNNER_TEMP/macos.tar.gz" -C native/macos DouyinView.app
+      - name: Verify WebKit suspension commands offline
+        run: |
+          xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library \
+            -target "$(uname -m)-apple-macosx14.0" -framework AppKit -framework WebKit \
+            native/macos/WindowMedia.swift test/macos-media.swift -o "$RUNNER_TEMP/test-media"
+          "$RUNNER_TEMP/test-media"
       - uses: actions/upload-artifact@v4
         with:
           name: native-macos

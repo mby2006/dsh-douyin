@@ -4,7 +4,7 @@ Linux 和 macOS 已实现独立窗口。仓库只带这两端的源码，[完整
 
 ## 1. 目标与边界
 
-只修改 dsh-douyin 插件及其随包分发的原生程序；使用官方、未修改的 DSH Desktop。**不改 DSH 宿主、不应用 Electron 分区补丁、不借用用户现有浏览器的 Cookie。** Windows 继续使用现有 WebView2，保持行为及已有登录数据不变。
+只修改 dsh-douyin 插件及其随包分发的原生程序；使用官方、未修改的 DSH Desktop。**不改 DSH 宿主、不应用 Electron 分区补丁、不借用用户现有浏览器的 Cookie。** Windows 沿用原有 WebView2 配置目录，RC.1 使用默认沙箱和渲染策略。
 
 首要验收是用户能在插件启动的原生 WebView 中扫码、播放，并在完整退出 DSH 后再次打开时保留未过期的登录。窗口贴合是独立验收项：macOS/X11 尝试跟随，Wayland 首版采用独立窗口。跟随是两个窗口的视觉协作，不是真正内嵌。首次使用新引擎需重新扫码；站点主动撤销或过期的登录不能由插件恢复。
 
@@ -36,7 +36,12 @@ Linux 和 macOS 已实现独立窗口。仓库只带这两端的源码，[完整
 
 ## 4. 进程控制与存储
 
-Beta.2 的隐藏命令同时处理主页面和登录弹窗。macOS 调用 [WKWebView 媒体暂停接口](https://developer.apple.com/documentation/webkit/wkwebview/setallmediaplaybacksuspended%28_%3Acompletionhandler%3A%29) ，显示时解除暂停限制。Linux 使用 WebKitGTK 的静音状态，先保存再还原。两端都不修改系统音量。Linux 自动化只检查 WebView 静音标志，完整音频体验仍需在实际桌面环境验证。
+RC.1 在独立窗口首次显示前就应用后台媒体策略。隐藏和显示命令同时处理主页面与登录弹窗，两端都不修改系统音量。
+
+- macOS 通过 [WKWebView 媒体暂停接口](https://developer.apple.com/documentation/webkit/wkwebview/setallmediaplaybacksuspended%28_%3Acompletionhandler%3A%29) 请求暂停。显示时只解除暂停限制，不强制播放。[离线测试](../test/macos-media.swift) 使用临时 WKWebView，检查重复显隐和弹窗替换时的暂停指令序列。
+- Linux 分别保存主窗口与弹窗的原始静音状态。弹窗就绪且主窗口可见时才还原弹窗的静音状态，忽略旧弹窗迟到的回调。[控件测试](../test/linux-media.c) 使用真实 WebKitGTK 控件检查静音标志。
+
+两端的实际播放、声音与登录流程仍需在对应桌面环境验证。
 
 - **兼容性**：Windows 保留现有文本协议及 `open/layout/reload/status/close` 动作。macOS/Linux 可新增版本化 JSON Lines 适配器，不要求 Windows 二进制同步迁移。前端先探测插件后端能力，再决定是否发送几何；旧后端未宣告能力时保持原路径。
 - **协议草案**：辅助进程首先回报 `hello {version, capabilities}`；候选能力为 `showHide`、`reload`、`followBounds`。随后接受 `show`、`hide`、`reload`、`close`，仅在宣告 `followBounds` 时接受 `layout`。回报 `ready`、`visibility`、`loadFinished`、`error`；用请求序号区分连续 reload，命令收到不代表页面加载完成。stdout 仅放协议；日志走 stderr 并限长，禁止输出 Cookie、授权地址查询参数和扫码数据。

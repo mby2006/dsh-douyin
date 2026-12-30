@@ -18,7 +18,7 @@ function fixture({ legacyHost = false, platform = 'Win32', delayedVisibility = f
   const overlays = new Set()
   const documentListeners = new Map()
   let resize
-  let hooks, definition, page, mounted, nextTimer = 0, nextId = 0, now = 0, held, brokenLayout = false
+  let hooks, definition, page, mounted, nextTimer = 0, nextId = 0, now = 0, held, failure
   const document = {
     title: 'Harness', hidden: false, head: {}, documentElement: {},
     querySelectorAll(selector) {
@@ -72,8 +72,9 @@ function fixture({ legacyHost = false, platform = 'Win32', delayedVisibility = f
     const { id, action, bounds } = payload
     assert.equal(options.keepalive, action === 'close')
     requests.push(payload)
-    if (action === 'layout' && brokenLayout) {
-      brokenLayout = false
+    const failed = failure?.action === action ? failure : null
+    if (failed) failure = undefined
+    if (failed && !failed.afterWrite) {
       throw new TypeError('Network disconnected')
     }
     if (held?.match(payload)) {
@@ -99,6 +100,7 @@ function fixture({ legacyHost = false, platform = 'Win32', delayedVisibility = f
       if (panel.state === 'opening') panel.state = 'ready'
     }
     if (action === 'reload' && panel.state === 'ready') panel.state = 'loading'
+    if (failed) throw new TypeError('Response lost after Host applied the command')
     if (legacyHost && action === 'status') return response(400, { error: 'Unknown panel action.' })
     if (panel.code) return response(200, { ok: false, code: panel.code })
     return response(200, { ok: true, state: panel.state, loadError: panel.loadError, ...(legacyHost ? {} : { visible: panel.visible ?? null }) })
@@ -162,7 +164,8 @@ function fixture({ legacyHost = false, platform = 'Win32', delayedVisibility = f
     get statusLabel() { return render(mounted).children[1].children[0].children[0] },
     click() { render(mounted).children[1].children.at(-1).props.onClick() },
     showWindow() { render(mounted).children[1].children.at(-2).props.onClick() },
-    failNextLayout() { brokenLayout = true },
+    failNext(action, { afterWrite = false } = {}) { failure = { action, afterWrite } },
+    get resizing() { return !!resize },
     hold(match) {
       let release
       const promise = new Promise(resolve => { release = resolve })
@@ -214,6 +217,95 @@ for (const platform of ['Linux x86_64', 'MacIntel']) {
   assert.equal(env.host.size, 0)
 }
 
+for (const platform of ['MacIntel', 'Linux x86_64']) {
+  const env = fixture({ platform })
+  const leave = env.mount()
+  await env.advance(0)
+  const panel = env.host.get('panel-1')
+  panel.visible = false
+  env.failNext('status')
+  await env.advance(2750)
+  assert.equal(panel.visible, false, 'a lost heartbeat must not reopen a user-hidden window')
+  env.failNext('show')
+  env.showWindow()
+  await flush()
+  await env.advance(250)
+  assert.equal(panel.visible, true, 'a lost explicit show must be retried')
+  panel.visible = false
+  env.failNext('show')
+  env.showWindow()
+  await flush()
+  leave()
+  await env.advance(500)
+  assert.equal(env.requests.at(-1).action, 'hide', 'leaving supersedes a pending show retry')
+  assert.equal(panel.visible, false)
+  env.dispose()
+}
+
+// A successful write can lose its reply. A fast switch back must still send
+// the opposite command, even if it matches the last acknowledged geometry.
+for (const platform of ['Win32', 'MacIntel', 'Linux x86_64']) {
+  const env = fixture({ platform })
+  const leave = env.mount()
+  await env.advance(0)
+  const panel = env.host.get('panel-1')
+  const visible = () => platform === 'Win32' ? panel.bounds[2] > 0 : panel.visible
+  env.failNext(platform === 'Win32' ? 'layout' : 'hide', { afterWrite: true })
+  leave()
+  await flush()
+  assert.equal(visible(), false)
+  const detach = env.mount()
+  await flush()
+  assert.equal(visible(), true, 'must show immediately after an unacknowledged hide')
+  detach()
+  await flush()
+  env.failNext(platform === 'Win32' ? 'layout' : 'show', { afterWrite: true })
+  const leaveAgain = env.mount()
+  await flush()
+  assert.equal(visible(), true)
+  leaveAgain()
+  await flush()
+  assert.equal(visible(), false, 'must hide immediately after an unacknowledged show')
+  await env.advance(15000)
+  assert.equal(visible(), false)
+  env.dispose()
+}
+
+function assertStageDetached(env) {
+  assert.equal(env.observers.size, 0)
+  assert.equal(env.documentListeners.size, 0)
+  assert.equal(env.resizing, false)
+  assert.deepEqual([...env.listeners.keys()].sort(), ['pagehide', 'pageshow'])
+}
+
+for (const platform of ['Win32', 'MacIntel', 'Linux x86_64']) {
+  const env = fixture({ platform })
+  let leave = env.mount()
+  await env.advance(0)
+  for (let i = 0; i < 100; i++) {
+    env.preferences.change({ policy: i % 2 ? 'save' : 'balanced', delay: 1 })
+    if (platform === 'Win32') env.resize(300) // Leave while a frame is pending.
+    leave()
+    assertStageDetached(env)
+    leave = env.mount()
+    await flush()
+    await env.advance(0)
+    assert.equal(env.timers.size, 1, 'only the heartbeat survives a remount')
+  }
+  env.preferences.change({ policy: 'keep' })
+  leave()
+  await flush()
+  const before = env.requests.length
+  await env.advance(8 * 3600000)
+  assert.equal(env.requests.length - before, 8 * 60 * 4, 'a single overnight heartbeat chain')
+  assert.ok(env.host.has('panel-1'))
+  assert.equal(env.requests.filter(r => r.action === 'open').length, 1)
+  assertStageDetached(env)
+  env.dispose()
+  await flush()
+  assert.equal(env.host.size + env.timers.size + env.listeners.size, 0)
+}
+
 {
   const env = fixture()
   assert.deepEqual(env.requests, [], 'registration must not open Douyin')
@@ -252,7 +344,7 @@ for (const platform of ['Linux x86_64', 'MacIntel']) {
   await env.advance(300)
   assert.equal(env.state.phase, 'ready', 'native completion must re-enable reload')
   assert.equal(env.host.get('panel-1'), panel, 'refresh must not replace the view')
-  env.failNextLayout()
+  env.failNext('layout')
   leaveAgain()
   await flush()
   await env.advance(250)
@@ -422,17 +514,21 @@ for (const platform of ['Linux x86_64', 'MacIntel']) {
   await env.advance(0)
   assert.equal(env.host.size, 0)
   assert.equal(env.state.phase, 'released')
+  assertStageDetached(env)
   leave()
   env.mount()
   await env.advance(1000)
   assert.equal(env.host.size, 0, 'manual release waits for explicit reopen')
+  assertStageDetached(env)
   env.click()
   await env.advance(0)
   assert.ok(env.host.has('panel-2'))
+  assert.equal(env.resizing, true, 'reopen must reattach layout observers')
   env.host.get('panel-2').state = 'loading'
   await env.advance(32500) // 2.5s to observe the change, then 30s without progress.
   assert.equal(env.state.error, 'LOAD_FAILED')
   assert.equal(env.host.size, 0)
+  assertStageDetached(env)
   env.dispose()
 }
 

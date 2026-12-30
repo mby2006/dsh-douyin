@@ -22,7 +22,7 @@
 
 在 [DeepSeek Harness](https://www.deepseek.com/harness/) 桌面版左栏打开「抖音」，等待任务时可以给自己设个 5 分钟的休息提醒。支持会话状态的宿主还可以关注当前会话，遇到授权、提问或本轮结束时，点工具栏返回处理。
 
-**当前代码为 0.3.0-beta.3 测试版。** 在 DSH 插件市场搜索 `dsh-douyin`，先确认版本与平台。市场和 npm 版本可能不同。要使用本文的新功能，请[安装测试版](#安装)。普通浏览无需安装或授权抖音 CLI。
+**当前代码为 0.3.0-rc.1 候选版。** 在 DSH 插件市场搜索 `dsh-douyin`，先确认版本与平台。市场和 npm 版本可能不同。要使用本文的新功能，请[安装候选版](#安装)。普通浏览无需安装或授权抖音 CLI。
 
 ---
 
@@ -73,18 +73,18 @@
 
 ## 六个坑
 
-原生后端踩过六个坑，**每一个都表现为「看起来只是小问题，实际整块功能不工作」**。对照数据与完整推导见 [docs/DETAIL.md](docs/DETAIL.md#六个坑)，这里只留结论：
+下面汇总 Windows 原生面板的常见问题。对照测试和排查过程见 [docs/DETAIL.md](docs/DETAIL.md#六个坑)。
 
 | # | 现象 | 原因 | 处理 |
 |---|---|---|---|
-| 1 | 参数写了却没生效 | 走了两参数 `CreateAsync(null, profile)` 重载，浏览器参数被静默忽略 | 必须 `CreateAsync(null, profile, options)` |
-| 2 | 导航永远失败 / `RenderProcessExited` | 渲染进程沙箱起不来 | 加 `--no-sandbox` |
-| 3 | 控制器创建失败 `E_UNEXPECTED` / `ERROR_BUSY` | 调了 `SetProcessDpiAwarenessContext`（`-4`、`-2` 都一样） | **不要调用**；坐标改送 CSS 像素 |
+| 1 | 旧版的启动参数消失了 | RC.1 采用 WebView2 默认沙箱和渲染策略 | 保留 `CreateAsync(null, profile)` |
+| 2 | 导航失败或 `RenderProcessExited` | 仅凭错误码无法判断原因 | 先核对 WebView2 运行时、配置目录和自检阶段 |
+| 3 | 控制器创建失败 `E_UNEXPECTED` / `ERROR_BUSY` | 调用了 `SetProcessDpiAwarenessContext` | 保留 Windows DPI 虚拟化，发送 CSS 像素坐标 |
 | 4 | 浏览器进程起不来 | 从工作区路径执行 | 二进制暂存到 `%LOCALAPPDATA%` 再启动 |
-| 5 | 工具条「已就绪」但主区纯黑 | `geometry()` 的 DOM 遮挡检测返回空尺寸，面板被永久隐藏 | 删掉该检测（黑的是 `.dy-stage` 的 `#000`） |
-| 6 | 渲染出来了但屏幕是黑的 | GPU 合成器拿不到可呈现表面 | 加 `--disable-gpu` |
+| 5 | 工具栏「页面已加载」但面板纯黑 | 宿主最小化或弹层遮挡时面板会隐藏 | 还原宿主，关闭弹层，核对实际窗口尺寸 |
+| 6 | 窗口已显示但没有画面 | 页面加载完成无法证明画面已显示 | 核对实际画面，记录自检结果和复现步骤 |
 
-> 清理代码时**不要删掉** `--no-sandbox` / `--disable-gpu`，**不要加回** `SetProcessDpiAwarenessContext` 和 DOM 遮挡检测，**不要改回**从插件目录直接启动。这四处都是花了很久才定位出来的。
+> Windows 后端沿用本机配置目录。升级到 RC.1 时无需清空登录数据或添加浏览器启动参数。
 
 ---
 
@@ -102,19 +102,25 @@
 
 ## 安装
 
-**安装 0.3.0-beta.3 测试版**，可从 npm 指定版本安装。
+**安装 0.3.0-rc.1 候选版**，可从 npm 指定版本安装。
 
 ```sh
-dsh plugin --profile desktop add dsh-douyin-webview@0.3.0-beta.3
+dsh plugin --profile desktop add dsh-douyin-webview@0.3.0-rc.1
 ```
 
-也可以从 [GitHub Release](https://github.com/mby2006/dsh-douyin/releases/tag/v0.3.0-beta.3) 下载完整包，在下载目录执行以下命令。可用同一页面的 `SHA256SUMS` 校验文件。
+也可用独立的 `rc` 标签安装候选版。本次发布保留 `beta` 和 `latest` 原有指向。
 
 ```sh
-dsh plugin --profile desktop add ./dsh-douyin-webview-0.3.0-beta.3.tgz
+dsh plugin --profile desktop add dsh-douyin-webview@rc
 ```
 
-**安装 npm 默认版本**，请先在 [npm 包页](https://www.npmjs.com/package/dsh-douyin-webview) 确认版本。默认版本可能尚未包含测试版功能。
+也可以从 [GitHub Release](https://github.com/mby2006/dsh-douyin/releases/tag/v0.3.0-rc.1) 下载完整包，在下载目录执行以下命令。可用同一页面的 `SHA256SUMS` 校验文件。
+
+```sh
+dsh plugin --profile desktop add ./dsh-douyin-webview-0.3.0-rc.1.tgz
+```
+
+**安装 npm 默认版本**，请先在 [npm 包页](https://www.npmjs.com/package/dsh-douyin-webview) 确认版本。默认版本可能尚未包含候选版功能。
 
 ```sh
 dsh plugin --profile desktop add dsh-douyin-webview
@@ -149,11 +155,13 @@ dsh plugin --profile desktop add github:mby2006/dsh-douyin
 | `native/win-x64/*.exe` / `*.dll` | 完全退出并重启 DSH，再打开抖音。切到工作区不会结束原生进程。 |
 | `native/DouyinView.cs` | 需要重新编译，见「自检与编译」 |
 
-首次打开面板时，插件会把可执行文件和两个 DLL 暂存到：
+首次在 Windows 打开面板时，插件会把可执行文件和两个 DLL 暂存到以下目录。
 
 ```
 %LOCALAPPDATA%\DeepSeekHarness\dsh-douyin\bin\
 ```
+
+每次启动 Windows 原生进程前，插件会逐字节比对安装包和暂存目录中的文件，只复制缺失或内容不同的文件。若旧视图仍占用需要更新的文件，启动会中止。请关闭旧视图后重试，必要时完全退出并重新打开 DSH。
 
 ---
 
@@ -166,7 +174,7 @@ dsh plugin --profile desktop add github:mby2006/dsh-douyin
 | 找不到画面 | 点「自检」，按宿主、组件、进程或页面阶段排查。诊断报告包含插件版本、平台、架构、显隐、后台策略和故障分类。页面加载完成、是否播放、网页登录及 CLI 授权彼此独立。 |
 | 减少后台占用 | 点滑杆图标打开「设置」，可直接释放视图，按「重新打开」恢复浏览。切走时默认保留视图，也可选 1–120 分钟后释放（默认 10 分钟）或立即释放。释放不清除登录数据，原播放位置会丢失。 |
 
-偏好仅保存自动关注开关、稍后提醒间隔、上次选择的计时时长、后台策略和释放延迟。存储不可用时回退到内存。自动关注默认关闭，手动取消后本次浏览不再自动关注。
+偏好仅保存自动关注开关、稍后提醒间隔、上次选择的计时时长、后台策略和释放延迟。存储不可用时回退到内存。自动关注默认关闭，手动取消后本次浏览不再自动关注。 自动关注只检查进入面板时首次识别的主会话。工作区尚未完成同步、断线或出错时，插件暂停跳转到已关注会话，恢复后会重新检查归档状态。
 
 会话联动使用 DSH 的可选服务，接口已按桌面版 0.4.0-rc.2 随附源码核对。宿主缺少接口时只显示可用操作。插件不读取会话正文，不代答或代授权。工具栏只在 DSH 面板内提示。
 
@@ -175,7 +183,8 @@ dsh plugin --profile desktop add github:mby2006/dsh-douyin
 - 原生视图就绪后每 2.5 秒检查一次。窗口最小化或面板切走后每 15 秒续租。Windows 通过尺寸观察器响应布局变化，弹窗让位和切屏不等待心跳。
 - 切回或关闭弹层时，如果宿主仍返回上一次的显隐状态，工具栏会短暂显示「正在确认窗口状态…」，100 毫秒后再查一次。确认后仍隐藏时会如实提示，不会强制拉起窗口。见[验收记录](docs/ACCEPTANCE.md)。
 - 状态轮询遇到短时连接故障，依次延迟 250 毫秒、1 秒、3 秒重试。已确认网页进程退出时，当前可见视图最多自动重建一次。重建可能丢失播放位置。普通页面加载错误仍由用户选择刷新。
-- macOS 和 Linux 的后台媒体控制跟随插件的隐藏与显示命令。单独最小化独立窗口或切换到其他应用时，系统的音频行为需要在对应桌面环境验证。
+- 显示或隐藏命令的回执丢失时，插件会按最新的面板状态重试。快速切回会取消旧的隐藏请求，普通状态查询失败不会拉起用户已隐藏的独立窗口。
+- macOS 和 Linux 在独立窗口首次显示前就应用后台媒体策略。单独最小化独立窗口或切换到其他应用时，系统的音频行为需要在对应桌面环境验证。
 
 ### 续看与验证
 
@@ -344,6 +353,6 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 - **不改抖音的页面结构**：文本匹配隐藏实测不可靠，且容易误伤相邻导航项。用户要的就是「正常的浏览器」。
 - **不自动重载页面**：这是一个浏览器视图，不是会自动刷新自己的看板。
 - **Windows 原生面板会为宿主弹层让位**：遇到宿主模态弹窗，或与面板重叠的可见菜单、下拉等弹层，先隐藏原生面板，弹层关闭后恢复原页面。未标记弹层语义的覆盖层不保证自动让位。
-- **`--no-sandbox` 是降级**：渲染进程不再沙箱化，靠导航白名单与全套禁用项兜底。若目标环境里沙箱能正常起来，应当移除该参数。
+- **Windows 使用 WebView2 默认沙箱和渲染策略**。遇到画面空白时，先核对自检中的窗口显隐和加载阶段，详见[排查步骤](docs/DETAIL.md#六个坑)。
 - **CLI 与网页是两套凭据**：CLI 是 OAuth token，网页是 cookie，二者无法互换。
 - 设计推导与排错细节见 [docs/DETAIL.md](docs/DETAIL.md)；面向使用者的完整说明见 [插件说明.md](插件说明.md)。

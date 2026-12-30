@@ -21,6 +21,7 @@ typedef struct {
     WebKitWebView *view;
     GtkWindow *popup;
     gboolean popup_ready;
+    gboolean popup_parked;
     gboolean parked;
     gboolean main_was_muted;
     gboolean popup_was_muted;
@@ -150,30 +151,53 @@ static void destroy_popup(Panel *panel)
     GtkWindow *window = panel->popup;
     panel->popup = NULL;
     panel->popup_ready = FALSE;
+    panel->popup_parked = FALSE;
     gtk_window_destroy(window);
+}
+
+static WebKitWebView *popup_view(Panel *panel)
+{
+    return panel->popup ? WEBKIT_WEB_VIEW(gtk_window_get_child(panel->popup)) : NULL;
+}
+
+/* A new popup is hidden until WebKit signals ready-to-show, even when the
+ * opener is already visible. Save its own preference once per hidden period. */
+static void sync_popup_media(Panel *panel)
+{
+    WebKitWebView *view = popup_view(panel);
+    gboolean parked = panel->parked || !panel->popup_ready;
+    if (!view || panel->popup_parked == parked)
+        return;
+    panel->popup_parked = parked;
+    if (parked)
+        panel->popup_was_muted = webkit_web_view_get_is_muted(view);
+    webkit_web_view_set_is_muted(view, parked || panel->popup_was_muted);
 }
 
 static gboolean popup_close_requested(GtkWindow *window, gpointer data)
 {
-    (void)window;
-    destroy_popup(data);
+    Panel *panel = data;
+    if (window == panel->popup)
+        destroy_popup(panel);
     return TRUE;
 }
 
 static void popup_close(WebKitWebView *view, gpointer data)
 {
-    (void)view;
-    destroy_popup(data);
+    Panel *panel = data;
+    if (view == popup_view(panel))
+        destroy_popup(panel);
 }
 
 static void popup_ready_to_show(WebKitWebView *view, gpointer data)
 {
-    (void)view;
     Panel *panel = data;
-    if (panel->popup && !panel->closing) {
+    if (!panel->closing && view == popup_view(panel)) {
         panel->popup_ready = TRUE;
-        if (gtk_widget_get_visible(GTK_WIDGET(panel->window)))
+        if (!panel->parked && gtk_widget_get_visible(GTK_WIDGET(panel->window))) {
             gtk_window_present(panel->popup);
+            sync_popup_media(panel);
+        }
     }
 }
 
@@ -184,29 +208,30 @@ static void connect_policies(WebKitWebView *view, Panel *panel)
     g_signal_connect(view, "run-file-chooser", G_CALLBACK(deny_file_chooser), NULL);
 }
 
-static GtkWidget *create_popup(WebKitWebView *opener, WebKitNavigationAction *action, gpointer data)
+static GtkWidget *make_popup(WebKitWebView *opener, Panel *panel)
 {
-    Panel *panel = data;
-    if (panel->closing || panel->popup || !allowed_action(action))
-        return NULL;
-
     /* A related view preserves window.opener and uses the opener's network session. */
     WebKitWebView *view = g_object_new(WEBKIT_TYPE_WEB_VIEW, "related-view", opener, NULL);
-    if (panel->parked) {
-        panel->popup_was_muted = webkit_web_view_get_is_muted(view);
-        webkit_web_view_set_is_muted(view, TRUE);
-    }
     panel->popup = GTK_WINDOW(gtk_window_new());
     gtk_window_set_title(panel->popup, "抖音登录");
     gtk_window_set_default_size(panel->popup, 680, 640);
     gtk_window_set_transient_for(panel->popup, panel->window);
     gtk_window_set_child(panel->popup, GTK_WIDGET(view));
+    sync_popup_media(panel);
     g_signal_connect(panel->popup, "close-request", G_CALLBACK(popup_close_requested), panel);
     g_signal_connect(view, "close", G_CALLBACK(popup_close), panel);
     g_signal_connect(view, "ready-to-show", G_CALLBACK(popup_ready_to_show), panel);
     connect_policies(view, panel);
     /* GTK owns the sunk widget; return the additional reference required by create. */
     return GTK_WIDGET(g_object_ref(view));
+}
+
+static GtkWidget *create_popup(WebKitWebView *opener, WebKitNavigationAction *action, gpointer data)
+{
+    Panel *panel = data;
+    if (panel->closing || panel->popup || !allowed_action(action))
+        return NULL;
+    return make_popup(opener, panel);
 }
 
 /* A repeated hide must not replace the saved user preference with our mute. */
@@ -218,12 +243,7 @@ static void park_media(Panel *panel, gboolean parked)
     if (parked)
         panel->main_was_muted = webkit_web_view_get_is_muted(panel->view);
     webkit_web_view_set_is_muted(panel->view, parked || panel->main_was_muted);
-    if (panel->popup) {
-        WebKitWebView *popup = WEBKIT_WEB_VIEW(gtk_window_get_child(panel->popup));
-        if (parked)
-            panel->popup_was_muted = webkit_web_view_get_is_muted(popup);
-        webkit_web_view_set_is_muted(popup, parked || panel->popup_was_muted);
-    }
+    sync_popup_media(panel);
 }
 
 static void hide_window(Panel *panel)
@@ -283,10 +303,11 @@ static void command(Panel *panel)
     const char *line = panel->line;
     if (strcmp(line, "show") == 0) {
         gtk_window_present(panel->window);
-        park_media(panel, FALSE);
-        if (panel->popup && panel->popup_ready)
+        gboolean visible = gtk_widget_get_visible(GTK_WIDGET(panel->window));
+        if (visible && panel->popup && panel->popup_ready)
             gtk_window_present(panel->popup);
-        emit(gtk_widget_get_visible(GTK_WIDGET(panel->window)) ? "visibility shown" : "visibility hidden");
+        park_media(panel, !visible);
+        emit(visible ? "visibility shown" : "visibility hidden");
     } else if (strcmp(line, "hide") == 0) {
         hide_window(panel);
     } else if (strcmp(line, "reload") == 0) {
@@ -368,6 +389,8 @@ int main(int argc, char **argv)
 
     panel.input_source = g_unix_fd_add(STDIN_FILENO, G_IO_IN | G_IO_HUP | G_IO_ERR | G_IO_NVAL,
                                        read_commands, &panel);
+    /* Home can start loading before the first show command arrives. */
+    park_media(&panel, TRUE);
     emit("ready");
     webkit_web_view_load_uri(panel.view, HOME_URI);
     g_main_loop_run(panel.loop);

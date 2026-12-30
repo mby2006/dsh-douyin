@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
     const GUEST_WORKSPACE = 'dsh-douyin-feed'
     /** How long to wait after a document loads before reading the video count. */
     const PROBE_MS = 9000
-    const VERSION = '0.3.0-beta.3'
+    const VERSION = '0.3.0-rc.1'
 
     const ZH = {
       panel: '抖音',
@@ -833,7 +833,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
     // dismissed interaction keys. Never read conversation content or answer.
     function createWatch(work) {
       let id, running, completion, dismissed, unread, deferred
-      let autoPending = work.preferences.read().autoFollow
+      let autoPending = work.preferences.read().autoFollow, initialSession
       const ignored = new Set()
       function read() {
         const api = work.sessions
@@ -843,9 +843,20 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           if (!api || typeof api.navigation?.openSession !== 'function' ||
               [api.list, api.spaces, api.status].some(store => typeof store?.subscribe !== 'function')) return fallback
           const list = api.list.getSnapshot()
-          const archived = api.spaces.getSnapshot().archivedSessionIds
-          if (list.phase !== 'ready' || !Array.isArray(archived)) return fallback
+          if (list.phase !== 'ready') return fallback
           const current = id || list.ids.find(key => list.byId[key]?.retainedBy?.mainView > 0)
+          // The status and archive feeds can arrive after the session list.
+          // Only the first main view of this visit may opt in automatically.
+          if (autoPending) {
+            initialSession ??= current
+            if (!current || current !== initialSession) autoPending = false
+          }
+          const spaces = api.spaces.getSnapshot()
+          const archived = spaces.archivedSessionIds
+          // DSH retains phase=ready and the old archive list during a reconnect.
+          // Older hosts may provide the archive list without phase or state.
+          if (!Array.isArray(archived) || (spaces.phase !== undefined && spaces.phase !== 'ready') ||
+              spaces.state === 'loading' || spaces.state === 'error') return fallback
           const row = list.byId[current]
           if (!row || !list.ids.includes(current) || archived.includes(current) || row.parentId) {
             autoPending = false
@@ -1117,6 +1128,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       function stop() {
         clearTimeout(releaseTimer)
         clearTimeout(recoveryTimer)
+        stopObservingStage()
         const panel = session
         if (!panel) return
         session = null
@@ -1255,6 +1267,9 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
             polling = true
             if (panel.lastDesired !== desired || panel.show) {
               panel.show = false
+              // A lost reply leaves the actual state unknown. Retry the latest
+              // intent, even if it matches the state before this command.
+              panel.lastDesired = undefined
               await request(panel, desired ? 'show' : 'hide')
               visibilityChanged = true
               panel.lastDesired = desired
@@ -1264,9 +1279,11 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
             const key = bounds.join(',')
             if (panel.state !== 'ready' || key !== panel.lastGeometry || Date.now() - panel.lastUpdate >= 5000) {
               polling = true
-              await request(panel, 'layout', bounds)
               const desired = bounds[2] > 0
               visibilityChanged = panel.lastDesired !== desired
+              panel.lastGeometry = ''
+              panel.lastDesired = undefined
+              await request(panel, 'layout', bounds)
               panel.lastDesired = desired
               panel.lastGeometry = key
               panel.lastUpdate = Date.now()
@@ -1341,6 +1358,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       }
 
       function start() {
+        observeStage()
         const id = crypto.randomUUID()
         const panel = { id, title: 'DSH Douyin ' + id, state: 'opening', pollRetry: 0, lastGeometry: '', lastUpdate: 0, changedAt: Date.now() }
         session = panel
@@ -1361,7 +1379,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           recovered = false
           const mounted = { element, onState }
           target = mounted
-          observeStage()
+          if (session) observeStage()
           if (session && snapshot.hidden && !snapshot.error) publish(checkingVisibility)
           else onState(snapshot)
           if (session) wake()
@@ -1405,18 +1423,16 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           }
         },
         pagehide() {
-          if (target) stopObservingStage()
           stop()
           if (snapshot.phase !== 'released') publish(opening)
         },
         pageshow(event) {
           if (event.persisted && target) {
-            observeStage()
+            if (session) observeStage()
             if (!session && snapshot.phase !== 'released') start()
           }
         },
         dispose() {
-          if (target) stopObservingStage()
           target = null
           stop()
         },

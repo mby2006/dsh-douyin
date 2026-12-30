@@ -273,15 +273,9 @@ internal static class DouyinView {
             var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "DeepSeekHarness", "dsh-douyin", "WebView2");
             step = "WebView2 profile";
-            // The renderer sandbox fails to initialise in some host environments and takes
-            // the render process down before the first navigation, so it is switched off.
-            // The GPU compositor is disabled as well: without it the page renders fine
-            // offscreen but the surface never reaches the screen and the panel stays
-            // black. The page is still confined to douyin.com by the NavigationStarting
-            // allowlist below, and DevTools, downloads, permissions and external schemes
-            // stay disabled.
-            var env = await CoreWebView2Environment.CreateAsync(null, profile,
-                new CoreWebView2EnvironmentOptions("--no-sandbox --disable-gpu"));
+            // Keep WebView2's default isolation and rendering policy. Never retry
+            // a failed launch with weaker isolation.
+            var env = await CoreWebView2Environment.CreateAsync(null, profile);
             if (closing) return;
             step = "WebView2 controller";
             // A panel torn down a moment ago can still hold the profile for a beat, which
@@ -306,6 +300,7 @@ internal static class DouyinView {
             layoutTimer.Start(); // only once the controller exists; running it during startup breaks creation
             step = "WebView2 settings";
             var view = controller.CoreWebView2;
+            UpdateParkedView(); // Zero bounds can arrive before the controller exists.
             view.Settings.AreHostObjectsAllowed = false;
             view.Settings.IsWebMessageEnabled = false;
             view.Settings.AreDevToolsEnabled = false;

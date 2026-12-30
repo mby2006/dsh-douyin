@@ -24,7 +24,7 @@ sdk=$(xcrun --sdk macosx --show-sdk-path)
 xcrun --sdk macosx swiftc -swift-version 5 -O -parse-as-library \
   -target "$arch-apple-macosx14.0" -sdk "$sdk" \
   -framework AppKit -framework WebKit \
-  "$here/DouyinView.swift" -o "$app/Contents/MacOS/DouyinView"
+  "$here/WindowMedia.swift" "$here/DouyinView.swift" -o "$app/Contents/MacOS/DouyinView"
 
 identity=${CODESIGN_IDENTITY:--}
 if [[ "$identity" == '-' ]]; then

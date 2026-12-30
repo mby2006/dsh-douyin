@@ -62,7 +62,7 @@ private final class Panel: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     private var line: [UInt8] = []
     private var droppingLine = false
     private var closing = false
-    private var parked = false
+    private var media: WindowMedia!
 
     init(profile: UUID) { self.profile = profile }
 
@@ -71,6 +71,7 @@ private final class Panel: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         config.websiteDataStore = WKWebsiteDataStore(forIdentifier: profile)
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
         view = makeView(config)
+        media = WindowMedia(main: view.applyPlaybackSuspension)
         window = makeWindow(title: "抖音", width: 1000, height: 760, view: view)
 
         let source = DispatchSource.makeReadSource(fileDescriptor: STDIN_FILENO, queue: .main)
@@ -99,16 +100,8 @@ private final class Panel: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         return newWindow
     }
 
-    private func parkMedia(_ suspended: Bool) {
-        guard parked != suspended else { return }
-        parked = suspended
-        // Lift only our suspension on return. Never force a site player to play.
-        view.setAllMediaPlaybackSuspended(suspended, completionHandler: nil)
-        popupView?.setAllMediaPlaybackSuspended(suspended, completionHandler: nil)
-    }
-
     private func hide() {
-        parkMedia(true)
+        media.setParked(true)
         popup?.orderOut(nil)
         window.orderOut(nil)
         emit("visibility hidden")
@@ -116,7 +109,7 @@ private final class Panel: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
 
     private func show() {
         window.makeKeyAndOrderFront(nil)
-        parkMedia(false)
+        media.setParked(!window.isVisible)
         showPopup()
         NSApp.activate(ignoringOtherApps: true)
         emit(window.isVisible ? "visibility shown" : "visibility hidden")
@@ -131,6 +124,7 @@ private final class Panel: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     private func closePopup() {
         guard let popup else { return }
         self.popup = nil
+        media.popup = nil
         popupView = nil
         popup.parent?.removeChildWindow(popup)
         popup.close()
@@ -149,7 +143,7 @@ private final class Panel: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         // WebKit's configuration preserves window.opener and shares the persistent profile.
         // WebKit itself performs the initial load on the returned view.
         let child = makeView(configuration)
-        if parked { child.setAllMediaPlaybackSuspended(true, completionHandler: nil) }
+        media.popup = child.applyPlaybackSuspension
         popupView = child
         popup = makeWindow(title: "抖音登录", width: 680, height: 640, view: child)
         showPopup()

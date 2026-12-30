@@ -7,9 +7,33 @@
 // `/status` (which drives the real CLI when it is installed).
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
+import { fileURLToPath } from 'node:url'
 import { apply, inject } from '../index.js'
-import { nativePanels } from '../native-panel.js'
+import { nativePanels, stageWindowsRuntime } from '../native-panel.js'
+
+// Exercise a same-size upgrade even when the previously staged executable
+// appears newer than the npm package. Never launch the helper in this test.
+{
+  const source = fileURLToPath(new URL('../native/win-x64/', import.meta.url))
+  const dir = mkdtempSync(join(tmpdir(), 'douyin-stage-'))
+  try {
+    const exe = stageWindowsRuntime(source, dir)
+    const expected = readFileSync(join(source, 'DouyinView.exe'))
+    for (const flag of ['--no-sandbox', '--disable-gpu']) {
+      assert.ok(!expected.includes(Buffer.from(flag, 'utf16le')), 'unexpected WebView2 override ' + flag)
+    }
+    writeFileSync(exe, Buffer.alloc(expected.length))
+    const future = new Date(Date.now() + 86400000)
+    utimesSync(exe, future, future)
+    assert.deepEqual(readFileSync(stageWindowsRuntime(source, dir)), expected)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
 
 function mount(connection) {
   let route

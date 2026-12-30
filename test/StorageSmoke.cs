@@ -5,8 +5,7 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 
 // Run each phase in a separate process against a fresh, test-only profile.
-// The environment options mirror DouyinView exactly: without --no-sandbox the render
-// process dies at startup here and every navigation reports ConnectionAborted.
+// Match the WebView2 defaults used by the shipping Windows helper.
 class StorageSmoke {
     [STAThread]
     static int Main(string[] args) {
@@ -22,8 +21,7 @@ class StorageSmoke {
         timeout.Start();
         form.Shown += async (s,e) => {
             try {
-                var options = new CoreWebView2EnvironmentOptions("--no-sandbox --disable-gpu");
-                var env = await CoreWebView2Environment.CreateAsync(null, args[0], options);
+                var env = await CoreWebView2Environment.CreateAsync(null, args[0]);
                 var control = await env.CreateCoreWebView2ControllerAsync(form.Handle);
                 var page = control.CoreWebView2;
                 page.SetVirtualHostNameToFolderMapping("check.example", args[1], CoreWebView2HostResourceAccessKind.DenyCors);

@@ -49,13 +49,14 @@ const sessions = {
   },
 }
 const archivedSessionIds = [], opened = []
+const workspace = { phase: 'ready', state: 'idle', archivedSessionIds }
 const status = observable(new Map([['a', a], ['b', b]]))
 const ctx = {
   inject: (names, attach) => attach(ctx),
   get(key) { assert.equal(key, 'uiSession:sessionStatus'); return status },
   layout: { selectPanel: panel => opened.push(panel) },
   sessions: { list: observable(sessions) },
-  workspaces: { list: observable({ archivedSessionIds }) },
+  workspaces: { list: observable(workspace) },
   uiWorkspace: { openSession: id => opened.push(id) },
   effect: setup => cleanups.push(setup()),
   slots: {
@@ -108,6 +109,20 @@ b.completionUnread = false
 notify()
 click('休息计时')
 click('休息到本轮结束')
+advance(3 * 60 * 60000)
+assert.doesNotMatch(labels(), /本轮已结束|休息时间到了/)
+// DSH keeps its last ready baseline on carrier loss. Until a new baseline
+// arrives its archivedSessionIds may be stale, even between render and click.
+workspace.state = 'loading'
+click('返回工作')
+assert.deepEqual(opened, [], 'do not navigate with a stale workspace baseline')
+assert.match(labels(), /正在等待会话服务恢复/)
+workspace.state = 'error'
+notify()
+assert.match(labels(), /正在等待会话服务恢复/)
+workspace.state = 'idle'
+notify()
+assert.match(labels(), /休息到本轮结束/)
 b.pendingInteraction = { sessionId: 'b', kind: 'approval', key: 'one' }
 notify()
 assert.match(labels(), /B · 正在等待你的授权/)
@@ -199,6 +214,18 @@ assert.match(labels(), /已关注/)
 a.pendingInteraction = { sessionId: 'a', kind: 'approval', key: 'new' }
 notify()
 click('5 分钟后提醒')
+workspace.state = 'loading'
+notify()
+assert.match(labels(), /正在等待会话服务恢复/)
+assert.equal(timers.size, 0, 'disconnect detaches the snooze timer')
+advance(120000)
+workspace.state = 'idle'
+notify()
+advance(179999)
+assert.doesNotMatch(labels(), /授权/)
+advance(1)
+assert.match(labels(), /授权/, 'reconnect preserves the original snooze deadline')
+click('5 分钟后提醒')
 delete a.pendingInteraction
 notify()
 advance(300000)
@@ -213,6 +240,27 @@ click('已关注')
 click('取消关注')
 notify()
 assert.doesNotMatch(labels(), /已关注/)
+// Status can lag the session list on mount. Do not auto-follow whoever
+// happens to be active later when the status stream catches up.
+for (const slot of hooks) slot?.off?.()
+hooks.length = 0
+status.getSnapshot().delete('a')
+render()
+sessions.byId.a.retainedBy = {}
+sessions.byId.b.retainedBy.mainView = 1
+archivedSessionIds.length = 0
+b.running = true
+notify()
+assert.doesNotMatch(labels(), /已关注/, 'a later session cannot inherit auto-follow')
+click('关注会话')
+workspace.phase = 'pending'
+click('确认关注')
+assert.doesNotMatch(labels(), /已关注/, 'pending archive list cannot authorize a follow')
+workspace.phase = 'ready'
+notify()
+click('关注会话')
+click('确认关注')
+assert.match(labels(), /已关注/)
 for (const slot of hooks) slot?.off?.()
 for (const cleanup of cleanups.reverse()) cleanup?.()
 assert.equal(subscriptions.size, 0)

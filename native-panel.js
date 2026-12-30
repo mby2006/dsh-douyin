@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -33,27 +33,22 @@ function requireComponent(path) {
  * reopening the panel has to pick the new build up without restarting the app.
  * @returns {string} absolute path to the staged executable.
  */
-function executable() {
-  mkdirSync(runtime, { recursive: true })
+export function stageWindowsRuntime(sourceDir, targetDir) {
+  mkdirSync(targetDir, { recursive: true })
   for (const name of binaries) {
-    const from = join(source, name)
-    const to = join(runtime, name)
+    const from = join(sourceDir, name)
+    const to = join(targetDir, name)
     requireComponent(from)
-    try {
-      const current = existsSync(to) && statSync(to).size === statSync(from).size &&
-        statSync(to).mtimeMs >= statSync(from).mtimeMs
-      if (!current) copyFileSync(from, to)
-    } catch (error) {
-      // A panel that is still shutting down keeps the executable locked; the copy
-      // already on disk stays in use and is refreshed on a later open.
-      if (!['EBUSY', 'EPERM'].includes(error.code) || !existsSync(to)) throw error
-    }
+    // npm restores archive timestamps. Equal sizes and newer staged mtimes
+    // can still point at a different helper with an older launch policy.
+    if (existsSync(to) && readFileSync(from).equals(readFileSync(to))) continue
+    copyFileSync(from, to)
   }
-  return join(runtime, 'DouyinView.exe')
+  return join(targetDir, 'DouyinView.exe')
 }
 
 function launchNativeView(id) {
-  return spawn(executable(), [id], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+  return spawn(stageWindowsRuntime(source, runtime), [id], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
 }
 
 function launchLinuxView() {
@@ -182,6 +177,9 @@ export function nativePanels(launchView, { platform = process.platform, arch = p
       if (action === 'open' && !panel) {
         if (panels.size >= 4 || (separate && panels.size)) return reject(409, 'BUSY', 'Another Douyin view is active.')
         try { panel = start(id) } catch (error) {
+          if (platform === 'win32' && ['EBUSY', 'EPERM'].includes(error.code)) {
+            return reject(409, 'BUSY', 'Close the previous native view and retry.')
+          }
           return reject(503, error.code === 'MISSING_COMPONENT' ? error.code : 'START_FAILED', 'Cannot start native view.')
         }
       }
