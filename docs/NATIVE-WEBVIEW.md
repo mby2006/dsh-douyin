@@ -1,6 +1,6 @@
 # macOS / Linux 原生抖音 WebView 技术方案
 
-状态：Linux 和 macOS 独立窗口已有开发实现，见 [Linux 构建与验证说明](../native/linux/README.md)与 [macOS 构建与验证说明](../native/macos/README.md)。插件端自动回归通过。2026-12-11 用户确认 macOS 和 Linux 的独立窗口实测均正常；未提供系统版本、架构、Linux 图形会话或逐项用例结果，因此不把本次结果当作完整的兼容性矩阵。预编译产物尚未发布。窗口跟随仍为设计草案；两端首版沿用受限的逐行文本协议，不接受布局坐标。
+Linux 和 macOS 已实现独立窗口。仓库只带这两端的源码，[完整包工作流](../.github/workflows/native-package.yml)会构建 macOS 通用应用和 Linux x64 / ARM64 组件。本地 0.2.4 安装包已核对包含它们。市场和 npm 的实际版本需另行确认。2026-12-11 用户反馈两端独立窗口可用，尚无逐项真机验收记录。见 [Linux 构建](../native/linux/README.md)、[macOS 构建](../native/macos/README.md)和[支持范围](../README.md#平台与安装包)。下文关于窗口跟随和 JSON 协议的内容仍为设计草案。
 
 ## 1. 目标与边界
 
@@ -10,7 +10,7 @@
 
 ## 2. 现状与职责
 
-- [native-panel.js](../native-panel.js#L46-L88) 当前由插件 Host 启动 Windows 辅助进程，通过 stdin/stdout 控制和读取状态；已有空闲清理和退出超时。[平台判断和面板动作](../native-panel.js#L97-L134) 目前仅支持 Windows。
+- [native-panel.js](../native-panel.js) 由 Host 启动三端辅助进程，通过 stdin/stdout 控制和读取状态。独立窗口仅接受本地连接，支持显隐、刷新、状态查询和关闭。`ready` 表示窗口初始化，`loaded` 表示导航完成，`load-error` 触发重试提示。客户端限制单次请求为 12 秒，启动或加载状态连续 30 秒未变化会提示重试。
 - [client.js](../client.js) 继续作为面板入口和交互状态来源。新后端应复用现有调用渠道，不新增对外监听端口；先验证官方安装的插件 Host 与桌面辅助进程位于同一台机器、同一图形登录会话，且插件有执行原生程序的权限。远程 Host、无图形会话或权限不满足时明确报不支持，不修改 DSH 绕过限制。
 - 插件 Host 负责选平台、启动进程、解析状态、管理生存期；辅助进程负责窗口、WebView、站点跳转和持久化。前端不接触 Cookie，也不决定数据目录、可执行文件和宿主窗口句柄。
 
@@ -20,7 +20,7 @@
 | --- | --- | --- | --- |
 | Windows | 现有 C# / WebView2 | 保留现有路径和协议 | 保持现有面板行为 |
 | macOS | Swift + AppKit + WKWebView，所有 UI 操作在主线程 | 通过 `WKWebViewConfiguration.websiteDataStore` 绑定持久化存储 | 优先完成独立窗口，再验证位置与显隐跟随 |
-| Linux | GTK4 + WebKitGTK 6.0 API（构建目标待原型确认），在 GLib 主循环处理 UI | 使用非临时 `WebKitNetworkSession`，显式设置数据和缓存目录 | X11 可验证跟随；Wayland 由合成器管理独立窗口 |
+| Linux | GTK4 + WebKitGTK 6.0 API，在 GLib 主循环处理 UI | 使用非临时 `WebKitNetworkSession`，显式设置数据和缓存目录 | X11 和 Wayland 均为独立窗口 |
 
 ### macOS
 

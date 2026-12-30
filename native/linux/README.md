@@ -1,4 +1,4 @@
-# Linux Douyin native window (development build)
+# Linux Douyin native window
 
 This helper uses GTK4 and WebKitGTK 6.0. It does not modify DSH. It opens a **separate** window under X11 or Wayland; it does not embed or track the DSH window. On 2026-12-11, the user reported that the Linux native-window tests ran normally. Distribution, architecture, display backend and individual test results were not recorded.
 
@@ -16,7 +16,7 @@ pkg-config --modversion gtk4 webkitgtk-6.0
 sh native/linux/build.sh
 ```
 
-The executable must be next to the source in `native/linux/DouyinView` **in the plugin installation loaded by the Host**, not just in an unrelated checkout. Run the script before packaging the plugin or install the built plugin from the local source. The binary is specific to the target architecture and system library ABI. Video playback also depends on the distribution's GStreamer codecs; report the exact packages and versions when testing. No prebuilt Linux binary is supplied by this change.
+The Host checks `native/linux/<arch>/DouyinView` first (x64 or arm64 in a full CI package), then `native/linux/DouyinView` for a local build. Build in the plugin installation loaded by the Host when using a source checkout. The binary is specific to the target architecture and system library ABI. Playback also depends on the distribution's GStreamer codecs.
 
 ## Using the plugin
 

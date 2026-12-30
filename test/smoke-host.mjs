@@ -143,9 +143,10 @@ if (process.platform === 'win32' && ['x64', 'arm64'].includes(process.arch)) {
     assert.deepEqual(commands, ['reload\n', '0 0 0 0\n'])
     child.stdout.write('ready\n')
     assert.equal((await call('reload')).state, 'loading', 'completion should allow another reload')
-    child.stdout.write('error Navigation failed\n')
+    child.stdout.write('error Navigation failed https://example.invalid/?token=secret\n')
     child.stdout.write('visibility hidden\nready\n')
-    assert.deepEqual(await call('reload'), { status: 200, state: 'failed', visible: true, ok: false, error: 'Navigation failed' })
+    assert.deepEqual(await call('reload'), { status: 200, state: 'failed', visible: true, ok: false,
+      platform: 'win32', arch: process.arch, code: 'LOAD_FAILED', error: 'Page load failed.' })
     assert.deepEqual(commands, ['reload\n', '0 0 0 0\n', 'reload\n'])
     console.log('Windows Host gates reload until native completion and preserves failure state')
   } finally {

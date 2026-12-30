@@ -44,33 +44,78 @@ window.__ModuleLoader__.load({
       panel: '抖音',
       feedOpening: '正在打开抖音…',
       feedLoading: '加载中…',
-      feedReady: '已就绪',
+      feedReady: '页面已加载',
       feedShowWindow: '显示抖音窗口',
       feedWindowReady: '抖音在独立窗口中打开',
       feedWindowHidden: '抖音窗口已隐藏',
       feedReadyHidden: '页面已加载，窗口暂时隐藏',
-      feedReadyCount: '已就绪 · {n} 个视频',
+      feedReadyCount: '检测到 {n} 个视频元素',
       feedNoVideo: '页面已打开，但暂时没检测到视频',
       feedAgentRefused: 'UA 没改掉，抖音可能会卡在「加载中」',
       feedHintsRefused: '客户端特征没改掉，抖音可能拒绝出流',
-      feedFailed: '没加载起来',
+      feedFailed: '打开失败',
       feedReload: '刷新',
       feedRetry: '重试',
       feedUnsupported: '这个环境不能内嵌抖音',
-      feedUnsupportedBody: '请在 DeepSeek Harness 桌面版主窗口打开抖音面板。',
+      feedUnsupportedBody: '请在本机 DeepSeek Harness 桌面版主窗口打开面板，确认系统架构为 x64 或 ARM64。',
       feedFailedBody: '请检查网络连接后重试。',
+      work: '返回工作',
+      follow: '关注会话',
+      following: '已关注',
+      unfollow: '取消关注',
+      confirm: '确认关注',
+      noSession: '请先在左栏打开要关注的会话。',
+      gone: '会话已关闭、已归档或暂不可用，未跳转。',
+      approval: '正在等待你的授权',
+      question: '正在等待你的回答',
+      taskFailed: '本轮执行出错',
+      ended: '本轮已结束',
+      handle: '前往处理',
+      result: '查看结果',
+      later: '稍后',
+      rest: '休息计时',
+      free: '自由浏览',
+      minutes: '{n} 分钟',
+      custom: '自定义分钟数（1–180）',
+      start: '开始计时',
+      untilEnd: '休息到本轮结束',
+      timeUp: '休息时间到了',
+      extend: '再休息 5 分钟',
+      check: '自检',
+      hostStep: '宿主环境',
+      componentStep: '原生组件',
+      startStep: '进程启动',
+      loadStep: '页面加载',
+      missing: '缺少原生组件。请安装含当前系统和架构组件的完整包，然后重启 DSH。',
+      busy: '已有抖音窗口占用配置。请关闭其他窗口后重试。',
+      expired: '视图已失效，请重试以重新打开。',
+      startFailed: '无法启动原生视图。请检查运行环境和组件执行权限，重启 DSH 后重试。',
+      hostFailed: '无法连接插件服务，请确认使用本机 DSH 桌面版并重启应用。',
+      playback: '加载完成不代表正在播放。没有画面时，请先显示窗口、点击视频并检查网络。',
+      install: 'Windows 需要 WebView2，macOS 需要 14 或更高版本，Linux 需要 GTK4、WebKitGTK 6.0 和媒体解码器。浏览无需 CLI。',
+      copy: '复制脱敏诊断',
+      copied: '已复制',
+      copyFailed: '无法复制，请手动复制',
+      release: '立即释放视图',
+      released: '视图已释放',
+      reopen: '重新打开',
+      policy: '切走后',
+      keep: '保留视图',
+      balanced: '10 分钟后释放',
+      save: '立即释放',
+      cost: '保留视图会占用内存。释放保留登录数据，重新打开会丢失播放位置。',
     }
 
     const EN = {
       panel: 'Douyin',
       feedOpening: 'Opening Douyin…',
       feedLoading: 'Loading…',
-      feedReady: 'Ready',
+      feedReady: 'Page loaded',
       feedShowWindow: 'Show Douyin window',
       feedWindowReady: 'Douyin opens in a separate window',
       feedWindowHidden: 'Douyin window hidden',
       feedReadyHidden: 'Page loaded, window temporarily hidden',
-      feedReadyCount: 'Ready · {n} videos',
+      feedReadyCount: '{n} video elements detected',
       feedNoVideo: 'The page opened, but no video was detected yet',
       feedAgentRefused: 'The user agent was not replaced; Douyin may stay on 加载中',
       feedHintsRefused: 'Client hints were not replaced; Douyin may refuse the feed',
@@ -78,13 +123,59 @@ window.__ModuleLoader__.load({
       feedReload: 'Reload',
       feedRetry: 'Retry',
       feedUnsupported: 'This environment cannot embed Douyin',
-      feedUnsupportedBody: 'Open the Douyin panel in the DeepSeek Harness desktop window.',
+      feedUnsupportedBody: 'Open the panel in the local DeepSeek Harness desktop window on x64 or ARM64.',
       feedFailedBody: 'Check your network connection and try again.',
+      work: 'Back to work',
+      follow: 'Follow session',
+      following: 'Following',
+      unfollow: 'Unfollow',
+      confirm: 'Confirm',
+      noSession: 'Open a conversation in the sidebar first.',
+      gone: 'Session closed, archived or unavailable. Stayed here.',
+      approval: 'Waiting for approval',
+      question: 'Waiting for your answer',
+      taskFailed: 'Turn ended with an error',
+      ended: 'Turn ended',
+      handle: 'Review request',
+      result: 'View result',
+      later: 'Later',
+      rest: 'Break timer',
+      free: 'No timer',
+      minutes: '{n} min',
+      custom: 'Custom minutes (1–180)',
+      start: 'Start timer',
+      untilEnd: 'Until this turn ends',
+      timeUp: 'Break over',
+      extend: '5 more minutes',
+      check: 'Diagnostics',
+      hostStep: 'Desktop host',
+      componentStep: 'Native component',
+      startStep: 'Process startup',
+      loadStep: 'Page load',
+      missing: 'Missing native component. Install the full package for this system and architecture, then restart DSH.',
+      busy: 'The profile is in use. Close other Douyin windows and retry.',
+      expired: 'The view expired. Retry to open it again.',
+      startFailed: 'Could not start the native view. Check runtime dependencies and execute permissions, then restart DSH.',
+      hostFailed: 'Plugin service unavailable. Restart the local DSH desktop app.',
+      playback: 'Page load does not confirm playback. Show the window, click a video and check your connection.',
+      install: 'Requires WebView2 on Windows, macOS 14+, or GTK4, WebKitGTK 6.0 and media codecs on Linux. No CLI needed.',
+      copy: 'Copy safe diagnostics',
+      copied: 'Copied',
+      copyFailed: 'Copy manually',
+      release: 'Release view now',
+      released: 'View released',
+      reopen: 'Reopen',
+      policy: 'When leaving',
+      keep: 'Keep view',
+      balanced: 'Release after 10 min',
+      save: 'Release immediately',
+      cost: 'Keeping a view uses memory. Releasing keeps login data but loses playback position.',
     }
 
     const CSS = `
-.dy-root { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--dsw-alias-label-primary); font-size: var(--dsh-content-font-size, 14px); }
-.dy-bar { flex: none; display: flex; align-items: center; gap: 6px; box-sizing: border-box;
+.dy-root { container-type: inline-size; display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--dsw-alias-label-primary); font-size: var(--dsh-content-font-size, 14px); }
+.dy-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; box-sizing: border-box;
+  max-height: 52%; overflow: auto;
   padding: 6px clamp(10px, 2vw, 16px);
   border-bottom: 1px solid var(--dsw-alias-border-l1); }
 /* The Windows shell already pads the frame by the titlebar height, and also
@@ -99,13 +190,30 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
   align-items: center; text-decoration: none; border-radius: var(--dsw-radius-sm, 6px); flex: none;
   border: 1px solid var(--dsw-alias-border-l2); background: transparent; color: var(--dsw-alias-label-secondary); }
 .dy-mini[disabled] { opacity: .55; cursor: default; }
+.dy-bar .dy-state { flex: 0 1 auto; max-width: 100%; }
+.dy-controls { display: contents; }
+.dy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 0 100%; order: 1;
+  min-width: 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.dy-row > span { max-width: 100%; }
+.dy-row.dy-notice { border-inline-start: 3px solid var(--dsw-alias-brand-primary, #3764cc); padding-inline-start: 10px; box-sizing: border-box; }
+.dy-row.dy-info { order: 2; color: var(--dsw-alias-label-secondary); }
+.dy-row input { width: 62px; }
+.dy-row input, .dy-row select { font: inherit; color: inherit; background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: 5px; padding: 2px 5px; }
+.dy-mini[aria-expanded=true], .dy-mini.dy-primary { background: var(--dsw-alias-button-primary-fill, #315ed0);
+  color: var(--dsw-alias-label-primary-foreground, white); }
+.dy-clock { font-variant-numeric: tabular-nums; }
+@container (max-width: 440px) {
+  .dy-bar { gap: 4px; padding-inline: 7px; }
+  .dy-bar .dy-mini { padding-inline: 5px; }
+}
 .dy-mini:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
 @media (hover: hover) {
   .dy-mini:not([disabled]):hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 }
 .dy-stage { position: relative; flex: 1; min-height: 0; background: #000; }
 .dy-stage > webview { position: absolute; inset: 0; display: flex; width: 100%; height: 100%; border: 0; }
-.dy-fallback { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center;
+.dy-fallback { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; overflow: auto;
   justify-content: center; gap: 12px; padding: 28px; text-align: center; background: var(--dsw-alias-bg-layer-1); }
 .dy-fallback h3 { margin: 0; font-size: 15px; font-weight: 600; }
 .dy-fallback p { margin: 0; max-width: 460px; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; }
@@ -263,13 +371,12 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
      * @param {{ t: any, resume: { url: string | null } }} props - props.
      * @returns {any} the panel body.
      */
-    function FeedTab({ t, resume }) {
+    function FeedTab({ t, resume, work }) {
       const hostRef = useRef(null)
       const guestRef = useRef(null)
       const reloadableRef = useRef(false)
       const reloadingRef = useRef(false)
       const [phase, setPhase] = useState('opening')
-      const [detail, setDetail] = useState('')
       const [videos, setVideos] = useState(null)
       const [guestAgent, setGuestAgent] = useState('')
       const [guestHints, setGuestHints] = useState('')
@@ -323,11 +430,10 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
         let activeLoad = null
         const timers = []
 
-        const fail = (message) => {
+        const fail = () => {
           if (disposed) return
           reloadableRef.current = false
           reloadingRef.current = false
-          setDetail(message)
           setPhase('failed')
         }
 
@@ -366,7 +472,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
             if (restore) returnHome(load)
             else {
               activeLoad = null
-              fail(String(error?.message ?? error))
+              fail()
             }
           }
         }
@@ -457,7 +563,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
               // loadURL also rejects on did-fail-load. Only its promise handles
               // explicit requests so their failure cannot start two fallbacks.
               if (!disposed && !activeLoad && event?.isMainFrame && event.errorCode !== -3) {
-                fail(`${event.errorCode} ${event.errorDescription ?? ''}`.trim())
+                fail()
               }
             })
 
@@ -473,8 +579,8 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
             element = guest
             guestRef.current = guest
             host.appendChild(guest)
-          } catch (error) {
-            fail(String(error?.message ?? error))
+          } catch {
+            fail()
           }
         }
 
@@ -528,10 +634,9 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           setVideos(null)
           guest.reload()
           focusGuest()
-        } catch (error) {
+        } catch {
           reloadableRef.current = false
           reloadingRef.current = false
-          setDetail(String(error?.message ?? error))
           setPhase('failed')
         }
       }
@@ -554,6 +659,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
               ? videos === 0 ? t('feedNoVideo') : t('feedReady')
               : phase === 'loading'
                 ? t('feedLoading')
+                : phase === 'unsupported' ? t('feedUnsupported')
                 : phase === 'failed'
                   ? t('feedFailed')
                   : t('feedOpening')
@@ -564,7 +670,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           { className: 'dy-fallback' },
           h('h3', null, phase === 'unsupported' ? t('feedUnsupported') : t('feedFailed')),
           h('p', null, phase === 'unsupported' ? t('feedUnsupportedBody') : t('feedFailedBody')),
-          detail ? h('p', null, detail) : null,
+          h(DiagnosticCopy, { t, report: 'dsh-douyin / ' + (phase === 'unsupported' ? 'UNSUPPORTED' : 'GUEST_FAILED') }),
           phase === 'failed'
             ? h('button', { className: 'dy-cta', type: 'button', onClick: () => setAttempt((n) => n + 1) }, t('feedRetry'))
             : null,
@@ -585,6 +691,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
             'data-tone': phase === 'failed' || agentRefused || hintsRefused ? 'err' : undefined,
           }, state),
           h('span', { className: 'dy-spacer' }),
+          window.dshDesktop?.browser && h(WorkTools, { t, work }),
           h('button', {
             className: 'dy-mini',
             type: 'button',
@@ -607,6 +714,189 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       : /^Mac/i.test(desktopPlatform || '') ? 'darwin' : undefined
     const nativeDesktop = separateMode || /^Win/i.test(desktopPlatform || '')
 
+    function button(label, onClick, props) {
+      return h('button', { type: 'button', className: 'dy-mini', onClick, ...props }, label)
+    }
+
+    // Optional Cordis services. Older desktops still get the timer and browser.
+    function workServices(ctx) {
+      const work = { listeners: new Set() }
+      function bind(names, key, read) {
+        ctx.inject?.(names, scope => {
+          scope.effect(() => {
+            work[key] = read(scope)
+            for (const notify of work.listeners) notify()
+            return () => {
+              delete work[key]
+              for (const notify of work.listeners) notify()
+            }
+          }, 'dsh-douyin: ' + key)
+        })
+      }
+      bind(['layout'], 'layout', scope => scope.layout)
+      bind(['sessions', 'workspaces', 'uiSession:sessionStatus', 'uiWorkspace'], 'sessions', scope => ({
+        list: scope.sessions.list, spaces: scope.workspaces.list,
+        status: scope.get('uiSession:sessionStatus'), navigation: scope.uiWorkspace,
+      }))
+      return work
+    }
+
+    // One visit owns one opt-in watch. Keep only the id, status flags and
+    // dismissed interaction keys. Never read conversation content or answer.
+    function createWatch(work) {
+      let id, running, completion, dismissed, unavailable, unread
+      const ignored = new Set()
+      function read() {
+        const api = work.sessions
+        const back = typeof work.layout?.selectPanel === 'function'
+        const fallback = { back, id, unavailable: Boolean(id) }
+        try {
+          if (!api || typeof api.navigation?.openSession !== 'function' ||
+              [api.list, api.spaces, api.status].some(store => typeof store?.subscribe !== 'function')) return fallback
+          const list = api.list.getSnapshot()
+          const archived = api.spaces.getSnapshot().archivedSessionIds
+          if (list.phase !== 'ready' || !Array.isArray(archived)) return fallback
+          const current = id || list.ids.find(key => list.byId[key]?.retainedBy?.mainView > 0)
+          const row = list.byId[current]
+          if (!row || !list.ids.includes(current) || archived.includes(current) || row.parentId) {
+            return { ...fallback, supported: true }
+          }
+          const state = api.status.getSnapshot().get(current)
+          if (!state) return fallback
+          const base = { back, supported: true, candidate: current, name: row.displayTitle || current, id }
+          if (!id) return base
+          if (state.running === true && running !== true) {
+            completion = dismissed = false
+          }
+          // An unread flag alone can be a manual mark or an older turn.
+          if (running === true && state.running === false) completion = true
+          else if (unread && !state.completionUnread) completion = false
+          unread = state.completionUnread
+          if (typeof state.running === 'boolean') running = state.running
+          if (state.completionFailed && completion && dismissed === 'ended') dismissed = false
+          const pending = state.pendingInteraction
+          const request = pending && pending.sessionId === id && pending.key
+          const outcome = state.completionFailed ? 'taskFailed' : 'ended'
+          let notice = completion && !dismissed ? outcome : null
+          if (request) {
+            notice = pending.kind === 'approval' ? 'approval' : 'question'
+            if (ignored.has(request)) notice = null
+          }
+          return { ...base, notice, request, running, unavailable }
+        } catch { return fallback }
+      }
+      function follow(candidate) {
+        if (candidate && candidate !== read().candidate) return
+        id = candidate
+        running = completion = dismissed = unavailable = unread = undefined
+        ignored.clear()
+      }
+      function go() {
+        const target = read()
+        if (id && target.candidate !== id) return false
+        try {
+          if (id) work.sessions.navigation.openSession(id)
+          else if (target.back) work.layout.selectPanel(null)
+          else return false
+          return true
+        } catch { unavailable = true; return false }
+      }
+      function subscribe(update) {
+        let subscriptions = []
+        function reconnect() {
+          for (const off of subscriptions) off()
+          subscriptions = []
+          const api = work.sessions
+          if (api) {
+            for (const source of [api.list, api.spaces, api.status]) {
+              if (typeof source?.subscribe === 'function') subscriptions.push(source.subscribe(update))
+            }
+          }
+          update()
+        }
+        work.listeners.add(reconnect)
+        reconnect()
+        return () => {
+          work.listeners.delete(reconnect)
+          for (const off of subscriptions) off()
+        }
+      }
+      return { read, follow, go, subscribe, dismiss(state) {
+        if (state.request) ignored.add(state.request)
+        else dismissed = state.notice
+      } }
+    }
+
+    function WorkTools({ t, work }) {
+      const [watch] = useState(() => createWatch(work))
+      const [state, setState] = useState(watch.read)
+      const [menu, setMenu] = useState('')
+      const [custom, setCustom] = useState('15')
+      const [deadline, setDeadline] = useState(null)
+      const [now, setNow] = useState(Date.now)
+      const update = () => setState(watch.read())
+      useEffect(() => watch.subscribe(update), [watch])
+      useEffect(() => {
+        if (deadline === 'turn' && state.running === false) setDeadline(0)
+      }, [deadline, state.running])
+      // Recalculate against a wall-clock deadline after sleep or throttling.
+      const seconds = typeof deadline === 'number' ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null
+      useEffect(() => {
+        if (!seconds) return
+        const timer = setTimeout(() => setNow(Date.now()), Math.min(1000, Math.max(0, deadline - Date.now())))
+        return () => clearTimeout(timer)
+      }, [deadline, now])
+      function start(minutes) {
+        const time = Date.now()
+        setNow(time)
+        setDeadline(minutes === 'turn' ? 'turn' : minutes ? time + minutes * 60000 : null)
+        setMenu('')
+      }
+      function choose(id) {
+        watch.follow(id)
+        if (deadline === 'turn') start(0)
+        setMenu('')
+        update()
+      }
+      const toggle = key => () => setMenu(menu === key ? '' : key)
+      const timedOut = seconds === 0 || (deadline === 'turn' && state.running === false)
+      const clock = seconds ? String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0')
+        : deadline === 'turn' && state.running ? t('untilEnd') : t('rest')
+      const duration = Number(custom)
+      const valid = Number.isInteger(duration) && duration >= 1 && duration <= 180
+      const { id, name, notice, unavailable } = state
+      const attention = unavailable || notice || timedOut
+      const go = () => { if (!watch.go()) update() }
+      const primary = { className: 'dy-mini dy-primary' }
+      return h('div', { className: 'dy-controls' },
+        (state.supported || id) && button(t(id ? 'following' : 'follow'), toggle('follow'), { 'aria-expanded': menu === 'follow', title: name }),
+        button(clock, toggle('rest'), { className: 'dy-mini dy-clock', 'aria-expanded': menu === 'rest', title: t('rest') }),
+        state.back && !attention && button(t('work'), go),
+        menu === 'follow' && h('div', { className: 'dy-row' },
+          h('span', null, name || t(id ? 'gone' : 'noSession')),
+          id ? button(t('unfollow'), () => choose(undefined))
+            : state.candidate && button(t('confirm'), () => choose(state.candidate), primary)),
+        menu === 'rest' && h('div', { className: 'dy-row' },
+          button(t('free'), () => start(0)),
+          ...[5, 10].map(n => button(t('minutes').replace('{n}', n), () => start(n), { key: n })),
+          h('label', null, t('custom'), ' ', h('input', { type: 'number', min: 1, max: 180, value: custom,
+            onChange: event => setCustom(event.target.value) })),
+          button(t('start'), () => start(duration), { disabled: !valid }),
+          id && state.running && !unavailable && button(t('untilEnd'), () => start('turn'))),
+        attention && h('div', { className: 'dy-row dy-notice' },
+          h('span', { role: 'status' }, unavailable ? t('gone') : [
+            notice && name, notice && t(notice), timedOut && t('timeUp'),
+          ].filter(Boolean).join(' · ')),
+          unavailable ? button(t('unfollow'), () => choose(undefined))
+            : (id || state.back) && button(t(notice ? state.request ? 'handle' : 'result' : 'work'), go, primary),
+          timedOut && button(t('extend'), () => start(5)),
+          !unavailable && button(t('later'), () => {
+            if (notice) watch.dismiss(state)
+            if (timedOut || (deadline === 'turn' && !state.running)) start(0)
+            update()
+          })))
+    }
+
     function createNativePanel() {
       const opening = { phase: 'opening', error: '' }
       const loading = { phase: 'loading', error: '' }
@@ -617,6 +907,9 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       let session = null
       let overlayObserver = null
       let overlayBlocked = false
+      let policy = 'keep'
+      let releaseTimer
+      let arch = 'unknown'
 
       function publish(next) {
         if (next === snapshot) return
@@ -630,12 +923,22 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           headers: { 'content-type': 'application/json', 'x-dsh-douyin': 'panel' },
           body: JSON.stringify({ id: panel.id, action, bounds, mode: separateMode }),
           keepalive: action === 'close',
+          signal: AbortSignal.timeout(12000),
         })
         const data = await response.json()
-        if (!response.ok || !data.ok) throw new Error(data.error || response.statusText)
+        if (panel === session && ['x64', 'arm64'].includes(data.arch)) arch = data.arch
+        if (!response.ok || !data.ok) {
+          const code = data.code || ({ 410: 'EXPIRED', 409: 'BUSY', 501: 'UNSUPPORTED' })[response.status]
+          throw Object.assign(new Error('Native panel request failed'), { code })
+        }
+        if (panel.state !== data.state) panel.changedAt = Date.now()
         panel.state = data.state
         panel.visible = data.visible
-        panel.loadError = data.loadError
+        panel.loadError = data.loadError ? 'LOAD_FAILED' : ''
+        if (action !== 'close' && panel.state !== 'ready' && Date.now() - panel.changedAt >= 30000) {
+          const code = ['attached', 'loading'].includes(panel.state) ? 'LOAD_FAILED' : 'START_FAILED'
+          throw Object.assign(new Error('Native view timed out'), { code })
+        }
       }
 
       function claimTitle(panel) {
@@ -660,12 +963,18 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       }
 
       function stop() {
+        clearTimeout(releaseTimer)
         const panel = session
         if (!panel) return
         session = null
         clearTimeout(panel.timer)
         restoreTitle(panel)
         if (panel.openSent) void request(panel, 'close').catch(() => {})
+      }
+
+      function release() {
+        stop()
+        publish({ phase: 'released', error: '' })
       }
 
       const overlaySelector = '[role="dialog"], [role="alertdialog"], dialog[open], [role="menu"], [role="listbox"]'
@@ -763,7 +1072,6 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
             if (panel === session && !panel.dirty) {
               if (panel.state === 'ready') publish(panel.loadError ? { ...ready, hidden: panel.visible === false, error: panel.loadError } : panel.visible === false ? readyHidden : ready)
               else if (panel.state === 'loading') publish(loading)
-              else if (Date.now() - panel.openedAt > 30000) throw new Error('Native WebView initialization timed out.')
             }
             return
           }
@@ -784,7 +1092,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           panel.pollRetry = false
           if (panel !== session) return
           if (panel.state !== 'opening') restoreTitle(panel)
-          if (panel.reload || panel.state === 'loading') publish(loading)
+          if (panel.reload || panel.state === 'loading' || panel.state === 'attached') publish(loading)
           else if (!panel.dirty) publish(panel.state === 'ready' ? (panel.visible === false ? readyHidden : ready) : opening)
         } catch (cause) {
           if (panel === session) {
@@ -796,7 +1104,8 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
             } else {
               starting = false
               stop()
-              publish({ phase: 'failed', error: String(cause.message || cause) })
+              const error = typeof cause.code === 'string' && Object.hasOwn(issues, cause.code) ? cause.code : 'HOST_FAILED'
+              publish({ phase: 'failed', error })
             }
           }
         } finally {
@@ -824,7 +1133,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
 
       function start() {
         const id = crypto.randomUUID()
-        const panel = { id, title: 'DSH Douyin ' + id, state: 'opening', lastGeometry: '', lastUpdate: 0, openedAt: Date.now() }
+        const panel = { id, title: 'DSH Douyin ' + id, state: 'opening', lastGeometry: '', lastUpdate: 0, changedAt: Date.now() }
         session = panel
         publish(opening)
         // Let the shell's title effect for this navigation commit before open.
@@ -833,19 +1142,34 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
 
       return {
         getState: () => snapshot,
+        getArch: () => arch,
+        release,
+        getPolicy: () => policy,
+        setPolicy(value) {
+          if (['keep', 'balanced', 'save'].includes(value)) policy = value
+        },
         attach(element, onState) {
+          clearTimeout(releaseTimer)
           const mounted = { element, onState }
           target = mounted
           if (!separateMode) observeOverlays()
           onState(snapshot)
           if (session) wake()
-          else if (snapshot.phase !== 'failed') start()
+          else if (!['failed', 'released'].includes(snapshot.phase)) start()
           return () => {
             if (target !== mounted) return
             target = null
             stopObservingOverlays()
             if (session) session.reload = false
             wake()
+            if (session && policy !== 'keep') {
+              // Defer even immediate release across a synchronous React remount.
+              releaseTimer = setTimeout(() => {
+                if (target || !session) return
+                stop()
+                publish(opening)
+              }, policy === 'save' ? 0 : 600000)
+            }
           }
         },
         show() {
@@ -855,7 +1179,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
         },
         activate() {
           if (!target) return
-          if (snapshot.phase === 'failed' && !session) start()
+          if (['failed', 'released'].includes(snapshot.phase) && !session) start()
           else if (snapshot.phase === 'ready' && session) {
             session.reload = true
             publish(loading)
@@ -881,24 +1205,85 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       }
     }
 
-    function NativeFeed({ t, panel }) {
+    const issues = {
+      UNSUPPORTED: ['hostStep', 'feedUnsupportedBody'],
+      HOST_FAILED: ['hostStep', 'hostFailed'],
+      MISSING_COMPONENT: ['componentStep', 'missing'],
+      START_FAILED: ['startStep', 'startFailed'],
+      BUSY: ['startStep', 'busy'],
+      EXPIRED: ['startStep', 'expired'],
+      LOAD_FAILED: ['loadStep', 'feedFailedBody'],
+    }
+
+    function DiagnosticCopy({ t, report }) {
+      const [result, setResult] = useState('')
+      async function copy() {
+        try {
+          await navigator.clipboard.writeText(report)
+          setResult(t('copied'))
+        } catch { setResult(t('copyFailed') + ' · ' + report) }
+      }
+      return h('div', null, button(t('copy'), copy, { title: report }),
+        result && h('span', { role: 'status' }, ' ' + result))
+    }
+
+    function DiagnosticDetails({ t, panel, phase, error, hidden }) {
+      const steps = ['hostStep', 'componentStep', 'startStep', 'loadStep']
+      const [step, hint] = issues[error] || [phase === 'opening' ? 'startStep' : 'loadStep', 'playback']
+      // Only fixed labels and allowlisted fields. No native messages, paths,
+      // URLs, CLI state, session identifiers or window titles.
+      const report = ['dsh-douyin', separateMode || 'win32', panel.getArch(), step, phase,
+        error, hidden ? 'hidden' : ''].filter(Boolean).join(' / ')
+      return h('div', { className: phase === 'failed' ? 'dy-fallback' : 'dy-row dy-info' },
+        phase !== 'released' && h('span', null, ...steps.map((key, index) =>
+          h('span', { key }, index > 0 && ' › ', key === step ? h('strong', null, t(key)) : t(key)))),
+        (error || phase === 'ready') && h('p', { style: { margin: 0 } }, t(hint)),
+        h('p', { style: { margin: 0 } }, t('install')),
+        h(DiagnosticCopy, { key: report, t, report }))
+    }
+
+    function Diagnostics({ t, panel, phase, error, hidden }) {
+      const [expanded, setExpanded] = useState(false)
+      const [policy, setPolicy] = useState(panel.getPolicy)
+      return h('div', { className: 'dy-controls' },
+        button(t('check'), () => setExpanded(!expanded), { 'aria-expanded': expanded }),
+        (expanded || error) && phase !== 'failed' && h(DiagnosticDetails, { t, panel, phase, error, hidden }),
+        expanded && h('div', { className: 'dy-row dy-info' },
+          h('label', null, t('policy'), ' ', h('select', { value: policy, onChange(event) {
+            panel.setPolicy(event.target.value)
+            setPolicy(panel.getPolicy())
+          } }, ...['keep', 'balanced', 'save'].map(key => h('option', { value: key, key }, t(key))))),
+          !['released', 'failed'].includes(phase) && button(t('release'), panel.release),
+          h('span', null, t('cost'))))
+    }
+
+    function NativeFeed({ t, panel, work }) {
       const stage = useRef(null)
       const [{ phase, error, hidden }, setState] = useState(panel.getState)
       React.useLayoutEffect(() => panel.attach(stage.current, setState), [panel])
-      const status = phase === 'failed' ? t('feedFailed') + ' · ' + error
-        : phase === 'ready' && separateMode ? t(hidden ? 'feedWindowHidden' : 'feedWindowReady') + (error ? ' · ' + error : '')
+      const status = phase === 'released' ? t('released')
+        : error ? t(issues[error][0]) + ' · ' + t('feedFailed')
+        : phase === 'ready' && separateMode ? t(hidden ? 'feedWindowHidden' : 'feedWindowReady')
           : t(phase === 'ready' ? (hidden ? 'feedReadyHidden' : 'feedReady') : phase === 'loading' ? 'feedLoading' : 'feedOpening')
 
       return h('div', { className: 'dy-root' },
         h('style', null, CSS),
         h('div', { className: 'dy-bar' },
-          h('span', { className: 'dy-state', role: 'status', title: error }, status),
+          h('span', { className: 'dy-state', role: 'status', title: status, 'data-tone': error ? 'err' : undefined }, status),
           h('span', { className: 'dy-spacer' }),
+          h(WorkTools, { t, work }),
+          h(Diagnostics, { t, panel, phase, error, hidden }),
           separateMode && phase === 'ready' && h('button', { type: 'button', className: 'dy-mini', onClick: panel.show }, t('feedShowWindow')),
           h('button', { type: 'button', className: 'dy-mini', disabled: phase === 'opening' || phase === 'loading',
             onClick: panel.activate },
-            t(phase === 'failed' ? 'feedRetry' : 'feedReload'))),
-        h('div', { className: 'dy-stage', ref: stage }))
+            t(phase === 'released' ? 'reopen' : error ? 'feedRetry' : 'feedReload'))),
+        h('div', { className: 'dy-stage', ref: stage },
+          phase === 'failed' ? h(DiagnosticDetails, { t, panel, phase, error, hidden })
+            : (phase === 'released' || separateMode) &&
+            h('div', { className: 'dy-fallback' }, h('h3', null, status),
+              phase === 'released' && h('p', null, t('cost')),
+              phase === 'ready' && !error && button(t('feedShowWindow'), panel.show),
+              phase === 'released' && button(t('reopen'), panel.activate, { className: 'dy-cta' }))))
     }
 
     // ─── page ───────────────────────────────────────────────────────────────
@@ -907,8 +1292,8 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
      * The panel behind the sidebar entry.
      * @returns {any} the page.
      */
-    function DouyinPage({ t, panel, resume }) {
-      return nativeDesktop ? h(NativeFeed, { t, panel }) : h(FeedTab, { t, resume })
+    function DouyinPage({ t, panel, resume, work }) {
+      return nativeDesktop ? h(NativeFeed, { t, panel, work }) : h(FeedTab, { t, resume, work })
     }
 
     /**
@@ -937,6 +1322,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
        */
       apply(ctx) {
         const panel = createNativePanel()
+        const work = workServices(ctx)
         // Lives across main-slot unmounts, but only in this client plugin instance.
         const resume = { url: null }
         if (nativeDesktop) {
@@ -981,7 +1367,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           () => ctx.slots.inject('main', () => ctx.slots.register({
             name: 'main',
             key: PANEL_ID,
-            inject: () => ({ t: translate, panel, resume }),
+            inject: () => ({ t: translate, panel, resume, work }),
           }, DouyinPage)),
           'dsh-douyin: main panel',
         )

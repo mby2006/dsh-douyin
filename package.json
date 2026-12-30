@@ -1,8 +1,8 @@
 {
   "name": "dsh-douyin-webview",
-  "version": "0.2.4",
+  "version": "0.3.0-beta.1",
   "type": "module",
-  "description": "Douyin for DSH Desktop with persistent native WebViews on Windows, macOS and Linux.",
+  "description": "Browse Douyin during DSH tasks with an optional session reminder, break timer and native view controls.",
   "keywords": [
     "dsh-plugin",
     "dsh",

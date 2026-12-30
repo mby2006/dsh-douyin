@@ -369,14 +369,14 @@ reloadButton.onClick()
 if (guest.reloaded.length !== 2 || guest.reloaded[1] !== current) throw new Error('reload stayed locked after the page stopped loading')
 console.log('current-page reload, duplicate suppression and guest focus OK')
 
-if (lastButtons.length !== 1 || lastButtons[0].children !== '刷新') throw new Error('expected only the reload button')
+if (lastButtons.map(b => b.children).join(',') !== '休息计时,刷新') throw new Error('expected timer and reload without session services')
 for (const gone of ['在浏览器打开', '收藏', '账号', '影院']) {
   if (lastLabels.includes(gone)) throw new Error(`the ${gone} control is still rendered`)
 }
 for (const gone of ['AccountDrawer', 'FavoritesDrawer', 'pageLoginScript', 'readList', 'shortCount', 'shortDate', "t('account')", "t('favorites')", "t('cinema')", 'drawer', 'login-begin']) {
   if (source.includes(gone)) throw new Error(`a removed feature is still present: ${gone}`)
 }
-console.log('toolbar contains only reload')
+console.log('toolbar degrades to timer and reload')
 
 // A dictionary key nothing reads is a string that will drift out of sync with
 // every other locale, so the panel keeps none.
@@ -385,7 +385,10 @@ console.log('toolbar contains only reload')
   const zhEnd = source.indexOf('const EN')
   const zhBlock = source.slice(zhStart, zhEnd)
   const keys = [...zhBlock.matchAll(/^\s{6}(\w+):/gm)].map((match) => match[1])
-  const afterDictionary = source.slice(zhEnd)
+  const enEnd = source.indexOf('const CSS', zhEnd)
+  const enKeys = [...source.slice(zhEnd, enEnd).matchAll(/^\s{6}(\w+):/gm)].map(match => match[1])
+  if (keys.slice().sort().join() !== enKeys.sort().join()) throw new Error('Chinese and English locale keys diverged')
+  const afterDictionary = source.slice(enEnd)
   const unused = keys.filter((key) => !afterDictionary.includes(`'${key}'`))
   if (unused.length) throw new Error(`unused locale keys: ${unused.join(', ')}`)
 }
@@ -429,7 +432,7 @@ function checkRestored(input, expected, label) {
     if (guest.loaded[0] !== expected) {
       throw new Error(`${label ?? input}: opened ${guest.loaded[0]}, expected ${expected}`)
     }
-    cleanups.at(-1)()
+    for (const cleanup of cleanups) cleanup()
     return guest
   })
 }
@@ -442,13 +445,13 @@ function checkRestored(input, expected, label) {
   // A canonical redirect during the restore is what the next visit keeps.
   reopened.dispatch('did-navigate', { url: 'https://www.douyin.com/video/7000000000000000001', httpResponseCode: 200 })
   await tick()
-  cleanups.at(-1)()
+  for (const cleanup of cleanups) cleanup()
   await tick()
   const third = await openFeed()
   if (third.loaded[0] !== 'https://www.douyin.com/video/7000000000000000001') {
     throw new Error(`redirected restore kept ${third.loaded[0]}`)
   }
-  cleanups.at(-1)()
+  for (const cleanup of cleanups) cleanup()
   console.log('resume reopens the last detail page and its canonical redirect')
 }
 
@@ -489,7 +492,7 @@ console.log('resume address allowlist and sanitising OK')
   failing.finishLoad()
   await tick()
   if (face.resume.url !== null) throw new Error(`failed restore kept the address: ${face.resume.url}`)
-  cleanups.at(-1)()
+  for (const cleanup of cleanups) cleanup()
   await tick()
   console.log('failed restore falls back to home once')
 }
@@ -510,7 +513,7 @@ console.log('resume address allowlist and sanitising OK')
   notFound.finishLoad()
   await tick()
   if (notFound.loaded.filter((url) => url === HOME).length !== 1) throw new Error('a 404 restore fell back twice')
-  cleanups.at(-1)()
+  for (const cleanup of cleanups) cleanup()
   await tick()
   console.log('a 404 at the restored address falls back to home once')
 }
@@ -524,7 +527,7 @@ console.log('resume address allowlist and sanitising OK')
   if (reopened.loaded[0] !== 'https://www.douyin.com/video/7300000000000000004') {
     throw new Error(`an iframe route leaked into the resume address: ${reopened.loaded[0]}`)
   }
-  cleanups.at(-1)()
+  for (const cleanup of cleanups) cleanup()
   await tick()
   console.log('iframe routes never become the resume address')
 }

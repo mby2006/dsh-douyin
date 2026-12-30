@@ -1,26 +1,25 @@
 # 抖音 · 设计细节
 
-左栏多了一个「抖音」入口。点开它，**主区域就是一个抖音网页视图**：页面、导航、搜索、播放器全是抖音自己的样子，可以正常刷；左侧会话和正在跑的任务在后台照常继续。
+任务照跑，抖音切回接着看。Windows 在主区显示网页，macOS 和 Linux 使用独立窗口。
 
 插件**不改页面结构**。
 
 ## 两条后端
 
-同一份界面代码，按平台挑后端：
+请先核对[平台与安装包](../README.md#平台与安装包)。在本地 DSH 桌面主窗口，`DouyinPage` 根据桌面桥和平台选择 `NativeFeed` 或 `FeedTab`。
 
-| 平台 | 后端 | 登录态 |
+| 系统 | 展示方式 | 存储与续看 |
 |---|---|---|
-| Windows 桌面版 | 独立的 WebView2 进程（`native/win-x64/DouyinView.exe`，源码 `native/DouyinView.cs`） | 磁盘 profile，重启仍在 |
-| 其它平台 | Electron `<webview>` 访客 | 内存分区，重启即掉 |
+| Windows x64 / ARM64（需兼容 x64） | WebView2 主区跟随窗口 | 本机磁盘配置，默认切回复用同一视图 |
+| macOS 14+、Linux，x64 / ARM64 | WKWebView 或 WebKitGTK 独立窗口，需完整包或自行编译 | 按配置隔离的持久存储，切走默认隐藏，无法保证暂停 |
+| 其他具备访客桥的桌面环境 | Electron 访客 | 默认内存分区，只恢复安全站内地址 |
+| 纯网页版 | 不支持 | 无 |
 
-选择逻辑在 `client.js` 的 `DouyinPage`：
+### 任务提醒与休息
 
-```js
-const windows = window.dshDesktop?.browser && /^Win/i.test(navigator.platform || '')
-return windows ? h(WindowsFeed, { t, panel }) : h(FeedTab, { t })
-```
+工具栏默认不关注会话。用户核对名称后，插件固定关注 DSH 主视图保留的一个会话 ID。通过可选服务 `uiSession:sessionStatus` 订阅待授权、待回答、运行与失败状态。仅凭未读标记不会提示本轮结束。「稍后」按请求标识去重，状态解除后撤下对应提醒。返回前复查 `sessions.list` 和 `workspaces.list` 的归档记录，通过 `uiWorkspace.openSession(id)` 打开目标；未关注时可用 `layout.selectPanel(null)` 返回当前对话。没有可用接口时保留独立计时。
 
-两条路径**互不相干**：Windows 走原生进程，完全不碰 `<webview>` 租约；其它平台沿用旧的访客方案。下面先讲 Windows，再讲旧方案。
+计时按截止时间计算，支持 5 分钟、10 分钟、自定义时长以及关注中的当前轮次。提醒不抢焦点，不提交任何操作。离开面板时取消计时和订阅。原生视图可在「自检」内手动释放，或设置切走后保留、10 分钟后释放、立即释放。手动释放后需点「重新打开」，不会删除登录数据。
 
 ---
 
@@ -30,7 +29,7 @@ return windows ? h(WindowsFeed, { t, panel }) : h(FeedTab, { t })
 
 ```
 渲染进程（应用窗口）
-  WindowsFeed                                   工具条 + 一个空 div.dy-stage
+  NativeFeed                                   工具条 + 一个空 div.dy-stage
     │  POST /douyin-plugin/api/panel   { id, action, bounds }
     ▼
 Host 子进程
@@ -45,7 +44,7 @@ Host 子进程
 
 ### 进程协议
 
-`POST /douyin-plugin/api/panel`，要求 `x-dsh-douyin: panel` 且 `content-type: application/json`，body ≤ 1 KB，`id` 必须是标准 GUID。只接受 **Windows x64 / ARM64**，最多 4 个并发面板。
+`POST /douyin-plugin/api/panel`，要求 `x-dsh-douyin: panel` 且 `content-type: application/json`，body ≤ 1 KB，`id` 必须是标准 GUID。Windows 最多 4 个并发面板。macOS 和 Linux 各限一个本地窗口，使用 `show` / `hide` 代替 `layout`。三端都可用 `status` 查询状态。
 
 | action | 含义 | 返回 |
 |---|---|---|
@@ -54,12 +53,13 @@ Host 子进程
 | `reload` | 仅在 `ready` 时请求重载当前页，等待原生进程确认 | `loading`，直到收到 `ready` 或 `error` |
 | `close` | 结束进程 | `{ ok: true }` |
 
-子进程 stdout 只有三种行，`native-panel.js` 直接翻译成状态：
+Windows 子进程输出以下状态，独立窗口的首个 `ready` 仅代表进程就绪，需等待 `loaded` 或 `load-error`。
 
 ```
 attached          找到宿主窗口、校验通过
 ready             首次导航成功，或刷新结束（含保留原页面的取消）
-error <text>      失败原因（会把消息原样送到面板状态行）
+visibility shown/hidden   窗口显隐变化
+error <text>      Host 转换为固定错误码，不透传异常文本
 ```
 
 心跳超过 **120 秒**无更新会被回收；`close` 会先写 `close\n`，5 秒后仍不退才 `kill`。
@@ -177,7 +177,7 @@ if (points.some(([x, y]) => !el.contains(document.elementFromPoint(x, y)))) retu
 
 ---
 
-## 其它平台后端（Electron `<webview>`）
+## 兼容后端（Electron `<webview>`）
 
 下面几节只适用于非 Windows 的 `FeedTab`。
 
@@ -279,13 +279,13 @@ if (window.__dshDouyinFit) { /* 已有的注入会自己重跑 */ return true }
 |---|---|
 | `正在打开抖音…` | 尚未 `dom-ready` |
 | `加载中…` | 已导航，等待文档就绪 |
-| `已就绪 · N 个视频` | 9 秒后读一次 `document.querySelectorAll('video').length` |
+| `检测到 N 个视频元素` | 9 秒后读一次 `document.querySelectorAll('video').length` |
 | 红字 UA 提示 | 页面里 `navigator.userAgent` 仍含 `Harness`/`Electron` |
-| 失败 + 错误码 | `did-fail-load`（忽略 `-3` = ERR_ABORTED） |
+| 失败提示与脱敏诊断 | `did-fail-load`（忽略 `-3` = ERR_ABORTED） |
 
 那次 9 秒探测**只读数字，不重载**。这是一个浏览器视图，浏览器不会自己刷新。
 
-Windows 后端的状态行更简单：`正在打开…` / `已就绪` / `没加载起来 · <原因>`，工具条只有一个按钮（刷新，失败时变重试）。
+原生面板的「自检」区分宿主环境、原生组件、进程启动和页面加载。页面加载完成无法确认媒体开始播放。复制诊断只包含固定字段，不查询 CLI。
 
 ---
 
@@ -299,7 +299,7 @@ Windows 后端的状态行更简单：`正在打开…` / `已就绪` / `没加�
 
 这是原生后端存在的唯一理由。
 
-### 其它平台：内存分区
+### Electron 兼容路径：默认内存分区
 
 `acquire('dsh-douyin-feed')` 的入参是一个存储身份字符串，宿主据此派生分区：
 
@@ -339,7 +339,7 @@ Windows 已经有原生后端解决持久化，这一节只为其它平台的 `<
 - **拿不到 AI**：`ctx.llm` 在 Host 侧 ACP 作用域，browser 插件 inject 不到；`ctx.sessions` 只有读接口，没有发消息的写接口。
 - **`video text` 不可用**：任意视频都返回 `err_no=28001007`，别围绕它做功能。
 - **CLI 与网页是两套凭据**：CLI 是 OAuth token（注册表，约 6 小时续一次，调用时自动续期）；网页是 cookie。二者无法互换。
-- **Windows 面板切走只隐藏**：发送零尺寸布局并约每 15 秒续租。切回在同一原生实例上重新定位，不导航；实际退出页面或卸载插件才关闭。WebView2 在隐藏时静音并尝试挂起；挂起是尽力而为，不保证播放进度冻结。其它平台仍在切走时释放访客，切回只恢复最近停留的站内地址，不保留播放进度或滚动位置。
+- **Windows 面板默认切走隐藏**：发送零尺寸布局并约每 15 秒续租。切回在同一原生实例上重新定位，不导航；主动释放、退出页面或卸载插件时关闭。WebView2 在隐藏时静音并尝试挂起；挂起是尽力而为，不保证播放进度冻结。Electron 兼容路径切走时释放访客，切回只恢复最近停留的站内地址，不保留播放进度或滚动位置。
 - **网页里的互动是抖音自己的**：插件不提供入口，也不代理这些动作。
 - **本机接口**：`/douyin-plugin/api/*` 只接受同源请求（`Sec-Fetch-Site`），不监听网络地址。
 - **登录二维码属于抖音**：在面板里点「登录」就是抖音自己的弹窗，插件不介入。
@@ -347,7 +347,7 @@ Windows 已经有原生后端解决持久化，这一节只为其它平台的 `<
 
 ## 已知限制
 
-- **Windows 后端只在 Windows x64 / ARM64 可用**，其它平台走 `<webview>`，登录态不落盘。纯网页版两条都用不了，面板显示「这个环境不能内嵌抖音」。
+- 完整包的平台依赖和限制见[支持范围](../README.md#平台与安装包)。
 - **打开面板会落在「精选」**：这是抖音自己的前端路由（根域名默认进精选），HTTP 层没有任何重定向。插件不强制跳转。
 - **`window.open` 在访客里会被就地处理**：不开新窗口，也不劫持应用窗口。
 - **`--no-sandbox` 是降级**：渲染进程不再沙箱化，靠导航白名单与全套禁用项兜底。若能在目标环境里让沙箱正常起来，应当移除这个参数。

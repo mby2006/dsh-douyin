@@ -114,7 +114,7 @@ function fixture({ legacyHost = false, platform = 'Win32' } = {}) {
     return view.type(view.props)
   }
   return {
-    host, requests, document, timers, listeners,
+    host, requests, document, timers, listeners, panel: page.options.inject().panel,
     mount(x = 250) {
       const entry = { element: { isConnected: true, getBoundingClientRect: () => ({ left: x, right: 1500, top: 80, bottom: 800 }) } }
       render(entry)
@@ -396,4 +396,50 @@ for (const platform of ['Linux x86_64', 'MacIntel']) {
   await flush()
 }
 
-console.log('Windows panel: park, reuse, visibility, overlay stacking, legacy Host, heartbeat, race, retry and cleanup OK')
+{
+  const env = fixture()
+  const leave = env.mount()
+  await env.advance(0)
+  env.panel.release()
+  await env.advance(0)
+  assert.equal(env.host.size, 0)
+  assert.equal(env.state.phase, 'released')
+  leave()
+  env.mount()
+  await env.advance(1000)
+  assert.equal(env.host.size, 0, 'manual release waits for explicit reopen')
+  env.click()
+  await env.advance(0)
+  assert.ok(env.host.has('panel-2'))
+  env.host.get('panel-2').state = 'loading'
+  await env.advance(30500)
+  assert.equal(env.state.error, 'LOAD_FAILED')
+  assert.equal(env.host.size, 0)
+  env.dispose()
+}
+
+for (const [policy, delay] of [['save', 0], ['balanced', 600000]]) {
+  const env = fixture()
+  const leave = env.mount()
+  await env.advance(0)
+  env.panel.setPolicy(policy)
+  leave()
+  const again = env.mount()
+  await flush()
+  await env.advance(delay)
+  assert.ok(env.host.has('panel-1'), 'reattach cancels pending release')
+  again()
+  await flush()
+  if (delay) {
+    await env.advance(delay - 1)
+    assert.ok(env.host.has('panel-1'))
+  }
+  await env.advance(1)
+  assert.equal(env.host.size, 0)
+  env.mount()
+  await env.advance(0)
+  assert.ok(env.host.has('panel-2'), 'automatic release allows automatic reopen')
+  env.dispose()
+}
+
+console.log('Native views: park, reuse, visibility, overlays, legacy Host, race, timeout and release OK')

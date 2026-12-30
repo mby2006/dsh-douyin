@@ -22,6 +22,12 @@ const runtime = join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Loc
   'DeepSeekHarness', 'dsh-douyin', 'bin')
 const binaries = ['DouyinView.exe', 'Microsoft.Web.WebView2.Core.dll', 'WebView2Loader.dll']
 
+function requireComponent(path) {
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile()) {
+    throw Object.assign(new Error('Native component missing.'), { code: 'MISSING_COMPONENT' })
+  }
+}
+
 /**
  * Re-checks freshness on every call, not once per Host process: editing the exe and
  * reopening the panel has to pick the new build up without restarting the app.
@@ -32,6 +38,7 @@ function executable() {
   for (const name of binaries) {
     const from = join(source, name)
     const to = join(runtime, name)
+    requireComponent(from)
     try {
       const current = existsSync(to) && statSync(to).size === statSync(from).size &&
         statSync(to).mtimeMs >= statSync(from).mtimeMs
@@ -39,6 +46,7 @@ function executable() {
     } catch (error) {
       // A panel that is still shutting down keeps the executable locked; the copy
       // already on disk stays in use and is refreshed on a later open.
+      if (!['EBUSY', 'EPERM'].includes(error.code) || !existsSync(to)) throw error
     }
   }
   return join(runtime, 'DouyinView.exe')
@@ -58,7 +66,7 @@ function launchLinuxView() {
   const cacheRoot = join(cache && isAbsolute(cache) ? cache : join(home, '.cache'), 'dsh-douyin')
   const packaged = fileURLToPath(new URL(`./native/linux/${process.arch}/DouyinView`, import.meta.url))
   const helper = existsSync(packaged) ? packaged : fileURLToPath(new URL('./native/linux/DouyinView', import.meta.url))
-  if (!existsSync(helper)) throw new Error('Linux DouyinView is missing. Build native/linux/build.sh for this machine.')
+  requireComponent(helper)
   return spawn(helper, [join(dataRoot, identity), join(cacheRoot, identity)], { stdio: ['pipe', 'pipe', 'ignore'] })
 }
 
@@ -72,7 +80,7 @@ export function macProfile(home = homedir(), env = process.env) {
 
 function launchMacView() {
   const helper = fileURLToPath(new URL('./native/macos/DouyinView.app/Contents/MacOS/DouyinView', import.meta.url))
-  if (!existsSync(helper)) throw new Error('macOS DouyinView is missing. Build native/macos/build.sh on macOS.')
+  requireComponent(helper)
   return spawn(helper, macProfile(), { stdio: ['pipe', 'pipe', 'ignore'] })
 }
 
@@ -104,20 +112,33 @@ export function nativePanels(launchView, { platform = process.platform, arch = p
     const child = launchView(id)
     const panel = { child, state: 'opening', error: '', lastSeen: Date.now() }
     panels.set(id, panel)
-    const fail = (message) => {
+    const fail = (message, code = 'START_FAILED') => {
+      if (panel.state === 'failed') return
       panel.state = 'failed'
-      panel.error ||= message
+      panel.error = message
+      panel.code = code
     }
     child.stdin.on('error', () => fail('Desktop view closed.'))
-    child.once('error', (error) => fail(error.message))
+    child.once('error', () => fail('Cannot start native view.'))
     child.once('close', () => fail('Desktop view closed.'))
     createInterface({ input: child.stdout }).on('line', (line) => {
       if (panel.state === 'failed') return
-      if (line === 'attached' || line === 'ready') panel.state = line
+      // AppKit/GTK helpers announce window readiness before navigation finishes.
+      if (line === 'attached' || line === 'ready') panel.state = separate && line === 'ready' ? 'loading' : line
       else if (line === 'visibility shown' || line === 'visibility hidden') panel.visible = line === 'visibility shown'
       else if (separate && line === 'loaded') { panel.state = 'ready'; panel.loadError = '' }
-      else if (separate && line.startsWith('load-error ')) { panel.state = 'ready'; panel.loadError = line.slice(11, 512) }
-      else if (line.startsWith('error ')) fail(line.slice(6, 512))
+      else if (separate && line.startsWith('load-error ')) {
+        panel.state = 'ready'
+        panel.loadError = line === 'load-error WEB_PROCESS_TERMINATED' ? 'WEB_PROCESS_TERMINATED' : 'LOAD_FAILED'
+      } else if (line.startsWith('error ')) {
+        const reason = line.slice(6)
+        // Never forward exception text, local paths or navigation URLs.
+        if (reason === 'NO_DISPLAY') fail('No desktop session.', 'UNSUPPORTED')
+        else if (reason === 'PROFILE_IN_USE') fail('Profile busy.', 'BUSY')
+        else if (panel.state === 'loading' || /^(?:Connection|CannotConnect|HostName|Certificate|Timeout|Disconnected|Server|Redirect|WebError|Navigation)/.test(reason)) {
+          fail('Page load failed.', 'LOAD_FAILED')
+        } else fail('Native view failed.')
+      }
     })
     return panel
   }
@@ -128,7 +149,8 @@ export function nativePanels(launchView, { platform = process.platform, arch = p
       for (const id of panels.keys()) close(id)
     },
     async handle(req, res, send) {
-      if (!['win32', 'linux', 'darwin'].includes(platform) || !['x64', 'arm64'].includes(arch)) return send(res, 501, { error: 'Unsupported native panel platform.' })
+      const reject = (status, code, error) => send(res, status, { ok: false, code, error, platform, arch })
+      if (!['win32', 'linux', 'darwin'].includes(platform) || !['x64', 'arm64'].includes(arch)) return reject(501, 'UNSUPPORTED', 'Unsupported native panel platform.')
       if (req.method !== 'POST' || req.headers['x-dsh-douyin'] !== 'panel' || req.headers['content-type'] !== 'application/json') {
         return send(res, 403, { error: 'Invalid panel request.' })
       }
@@ -143,10 +165,10 @@ export function nativePanels(launchView, { platform = process.platform, arch = p
       } catch { return send(res, 400, { error: 'Invalid JSON.' }) }
       const { id, action, bounds, mode } = payload ?? {}
       if (['linux', 'darwin'].includes(mode) && mode !== platform) {
-        return send(res, 501, { error: 'The native window requires a matching local Desktop Host.' })
+        return reject(501, 'UNSUPPORTED', 'The native window requires a matching local Desktop Host.')
       }
       if (separate && (mode !== platform || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket?.remoteAddress))) {
-        return send(res, 403, { error: 'The native window requires a local Desktop connection.' })
+        return reject(403, 'UNSUPPORTED', 'The native window requires a local Desktop connection.')
       }
       if (typeof id !== 'string' || !validId.test(id)) return send(res, 400, { error: 'Invalid panel ID.' })
       let panel = panels.get(id)
@@ -155,13 +177,12 @@ export function nativePanels(launchView, { platform = process.platform, arch = p
         return send(res, 200, { ok: true })
       }
       if (action === 'open' && !panel) {
-        if (panels.size >= 4) return send(res, 409, { error: 'Too many active panels.' })
-        if (separate && panels.size) return send(res, 409, { error: 'A native Douyin window is already active.' })
+        if (panels.size >= 4 || (separate && panels.size)) return reject(409, 'BUSY', 'Another Douyin view is active.')
         try { panel = start(id) } catch (error) {
-          return send(res, 503, { error: String(error.message).slice(0, 512) })
+          return reject(503, error.code === 'MISSING_COMPONENT' ? error.code : 'START_FAILED', 'Cannot start native view.')
         }
       }
-      if (!panel) return send(res, 410, { error: 'Desktop view expired. Reopen the panel.' })
+      if (!panel) return reject(410, 'EXPIRED', 'Desktop view expired. Reopen the panel.')
       panel.lastSeen = Date.now()
       if (action === 'layout') {
         if (!Array.isArray(bounds) || bounds.length !== 4 || bounds.some(n => !Number.isInteger(n) || n < 0 || n > 65535)) return send(res, 400, { error: 'Invalid panel bounds.' })
@@ -173,10 +194,13 @@ export function nativePanels(launchView, { platform = process.platform, arch = p
         if (panel.state === 'ready') {
           // An acknowledgement is not a completed reload. Wait for native ready/error.
           panel.state = 'loading'
+          panel.loadError = ''
           panel.child.stdin.write('reload\n')
         }
       } else if (action !== 'open' && action !== 'status') return send(res, 400, { error: 'Unknown panel action.' })
-      send(res, 200, { ok: panel.state !== 'failed', state: panel.state, visible: panel.visible ?? null, error: panel.error, ...(separate ? { loadError: panel.loadError || '' } : {}) })
+      send(res, 200, { ok: panel.state !== 'failed', state: panel.state, visible: panel.visible ?? null, error: panel.error,
+        ...(action === 'open' || panel.code ? { platform, arch, code: panel.code } : {}),
+        ...(separate ? { loadError: panel.loadError || '' } : {}) })
     },
   }
 }

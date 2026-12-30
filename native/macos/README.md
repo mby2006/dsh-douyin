@@ -18,7 +18,7 @@ Certificate builds enable the hardened runtime and request a secure timestamp. T
 
 ## Use with official DSH Desktop
 
-Build before packaging, or build in the plugin installation that the local Host actually loads. The current changes provide source, not a prebuilt bundle. Open the Douyin panel: it opens a separate macOS window, not an embedded or following view. Switching panels parks the window; returning or clicking **Show Douyin window** brings it back. A nonlocal Host is not supported.
+Full CI packages include the universal app bundle. For source checkouts, build before packaging or build in the installation the local Host actually loads. The Douyin panel opens a separate macOS window. By default, switching panels parks the window. Returning or clicking **Show Douyin window** brings it back. A nonlocal Host is not supported.
 
 The Host derives a stable UUID from `DSH_DOUYIN_MACOS_PROFILE` in its launch environment, otherwise `DSH_HOME`, otherwise the current user's home. Use distinct explicit keys for different configurations that share a DSH home. The scope is not mapped automatically to DSH profiles. The lock directory lives under `~/Library/Application Support/dsh-douyin/<uuid>`; WebKit manages the actual website data separately. First use requires login; no existing browser cookies are migrated.
 

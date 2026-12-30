@@ -5,7 +5,7 @@
 <h1 align="center">dsh-douyin</h1>
 
 <p align="center">
-  <em>DeepSeek Harness 抖音面板：Windows 桌面版切回可续看，登录态在重启后保留。</em>
+  <em>任务照跑，抖音切回接着看。Windows 主区续看，macOS 和 Linux 使用独立窗口。</em>
 </p>
 
 <p align="center">
@@ -20,9 +20,9 @@
   <img src="https://img.shields.io/badge/C%23-.NET-512BD4?logo=dotnet&logoColor=fff" alt="C#">
 </p>
 
-为 [DeepSeek Harness](https://www.deepseek.com/harness/) 打造的抖音内嵌插件。点左栏「抖音」即可在主区域使用抖音网页版。切到工作区或会话再切回时，Windows 显示原来的页面，其它桌面平台重新打开最近停留的地址，而不是一律回到首页；会话和正在运行的任务照常继续。见[续看与验证](#续看与验证)。
+在 [DeepSeek Harness](https://www.deepseek.com/harness/) 桌面版左栏打开「抖音」，等待任务时可以给自己设个 5 分钟的休息提醒。支持会话状态的宿主还可以关注当前会话，遇到授权、提问或本轮结束时，点工具栏返回处理。
 
-插件**不改页面结构**，也不碰抖音的任何一条接口。它只做页面自己做不到的事：在 Windows 上把抖音放进一个**真正独立、profile 落在磁盘**的浏览器进程里 —— 所以**扫码一次，重启 DSH 仍在登录态**。
+**当前代码为 0.3.0-beta.1 测试版。** 在 DSH 插件市场搜索 `dsh-douyin`，先确认版本与平台。市场和 npm 版本可能不同。要使用本文的新功能，请[安装测试版](#安装)。普通浏览无需安装或授权抖音 CLI。
 
 ---
 
@@ -35,8 +35,8 @@
 | 区域 | 说明 |
 |---|---|
 | 左栏入口 | `sidebar.panellist[douyin]`，图标是「屏幕 + 播放三角」 |
-| 工具条 | 状态行（`正在打开…` / `已就绪` / `没加载起来 · 原因`）+ 一个按钮（`刷新`，失败时变 `重试`） |
-| 内容区 | 一个独立的 WebView2 窗口，覆盖在 `.dy-stage` 之上，加载 `https://www.douyin.com/` |
+| 工具条 | 状态、关注会话、休息计时、返回工作、自检和刷新。部分按钮按宿主能力显示 |
+| 内容区 | Windows 的 WebView2 窗口贴合主区，macOS 和 Linux 的独立窗口可从面板重新显示 |
 | 面板之外 | 左侧会话与正在跑的任务照常继续，互不干扰 |
 
 > 上面是布局示意，不是截图 —— 面板里显示的是抖音自己的页面，随账号和推荐流变化。
@@ -57,28 +57,17 @@
 | 播放器自适应 | 需要注入 `object-fit` | 不需要，按窗口尺寸自适应 |
 | 登录态 | 内存分区，重启即掉 | 磁盘 profile，**重启仍在** |
 
-其它平台没有 WebView2，继续走 `<webview>` 访客。
+## 平台与安装包
 
----
-
-## 两条后端
-
-同一份界面代码，按平台挑后端：
-
-| 平台 | 后端 | 切回抖音 | DSH 重启后的登录态 |
+| 本地桌面环境 | 完整包中的组件 | 窗口与默认续看 | 登录数据 |
 |---|---|---|---|
-| **Windows 桌面版** | 独立 WebView2 进程 `native/win-x64/DouyinView.exe` | 复用原页面，不重载 | 保留 |
-| 其它桌面平台 | Electron `<webview>` 访客 | 重新打开最近停留的抖音页（同一次 DSH 运行内） | 不保留 |
-| 纯网页版 | 不支持内嵌抖音 | — | — |
+| Windows x64 / ARM64 | WebView2，需要系统运行时。仅带 x64 程序，ARM64 依赖 x64 兼容运行，未单独验收 | 主区跟随窗口，切回复用原页，隐藏时静音并尝试挂起 | 本机 WebView2 配置 |
+| macOS 14+，Intel / Apple Silicon | [WKWebView 通用应用](native/macos/README.md)，需允许执行 | 独立窗口，切回请求显示原窗口 | 按配置区分的持久数据存储 |
+| Linux x64 / ARM64 | [GTK4、WebKitGTK 6.0](native/linux/README.md)，需要图形会话和 GStreamer 解码器 | 独立窗口，切回请求显示原窗口 | 按配置区分的 XDG 目录 |
+| 其他带访客桥的桌面环境 | Electron `<webview>` 兼容路径 | 只恢复最近的安全站内地址 | 默认内存分区 |
+| 纯网页版 | 不支持 | — | — |
 
-切换逻辑在 `client.js` 的 `DouyinPage`：
-
-```js
-const windows = window.dshDesktop?.browser && /^Win/i.test(navigator.platform || '')
-return windows ? h(WindowsFeed, { t, panel }) : h(FeedTab, { t, resume })
-```
-
-两条路径互不相干：Windows 完全不碰 `<webview>` 租约，其它平台也完全不启动原生进程。
+仓库直接检出只带 Windows 成品。macOS / Linux 需要完整包或按上表链接编译，缺少组件时不会自动改用 Electron。三端均不保证播放进度或过期登录可恢复。独立窗口可能遮住 DSH 的提醒，建议并排放置。组件随包不代表已在每种系统上完成播放验收。
 
 ---
 
@@ -113,32 +102,28 @@ return windows ? h(WindowsFeed, { t, panel }) : h(FeedTab, { t, resume })
 
 ## 安装
 
-**从 npm 安装已发布版本**（不必克隆仓库）：
+**安装 0.3.0-beta.1 测试版**，可从 npm 指定版本安装。
+
+```sh
+dsh plugin --profile desktop add dsh-douyin-webview@0.3.0-beta.1
+```
+
+也可以从 [GitHub Release](https://github.com/mby2006/dsh-douyin/releases/tag/v0.3.0-beta.1) 下载完整包，在下载目录执行以下命令。可用同一页面的 `SHA256SUMS` 校验文件。
+
+```sh
+dsh plugin --profile desktop add ./dsh-douyin-webview-0.3.0-beta.1.tgz
+```
+
+**安装 npm 默认版本**，请先在 [npm 包页](https://www.npmjs.com/package/dsh-douyin-webview) 确认版本。默认版本可能尚未包含测试版功能。
 
 ```sh
 dsh plugin --profile desktop add dsh-douyin-webview
 ```
 
-发布版本见 [npm 包页](https://www.npmjs.com/package/dsh-douyin-webview)。包内已含 `native/win-x64/` 的可执行文件与两个 DLL。
-
-**从 GitHub 安装最新源码**：
+**从 GitHub 安装源码**。仓库内包含 Windows x64 程序和两个 DLL。macOS 和 Linux 用户建议使用完整包，源码安装需要自行编译。
 
 ```sh
 dsh plugin --profile desktop add github:mby2006/dsh-douyin
-```
-
-仓库里已经带了 `native/win-x64/` 的可执行文件与两个 DLL，**不需要本地编译**。首次安装若提示 `allowBuilds` 授权，按提示重试即可。
-
-**或安装 `v0.2.3` Release 预构建包**（包含 Windows 切回续看的修复，不必克隆或编译）：
-
-```sh
-dsh plugin --profile desktop add "https://github.com/mby2006/dsh-douyin/releases/download/v0.2.3/dsh-douyin-webview-0.2.3.tgz"
-```
-
-也可以先下载 [dsh-douyin-webview-0.2.3.tgz](https://github.com/mby2006/dsh-douyin/releases/download/v0.2.3/dsh-douyin-webview-0.2.3.tgz)，再从本地装：
-
-```sh
-dsh plugin --profile desktop add ./dsh-douyin-webview-0.2.3.tgz
 ```
 
 **本地开发**用软链接，改代码不需要重新安装：
@@ -174,14 +159,14 @@ dsh plugin --profile desktop add ./dsh-douyin-webview-0.2.3.tgz
 
 ## 使用
 
-面板里只有一行工具条，其余都是抖音自己的界面：
+| 想做什么 | 操作与边界 |
+|---|---|
+| 等当前任务 | 从目标会话切到抖音，点「关注会话」，核对名称后确认。授权和提问优先，其次是错误和本轮结束。「稍后」收起这条提醒，只有主动点击才返回。会话已移除或归档时不会改跳其他会话。 |
+| 休息一会儿 | 默认自由浏览，可选 5、10 或自定义 1–180 分钟。到点可返回工作或再休息 5 分钟。关注运行中的会话后还可选「休息到本轮结束」。离开面板后结束此次计时与关注。 |
+| 找不到画面 | 点「自检」，按宿主、组件、进程或页面阶段排查。点击「复制脱敏诊断」只复制平台、可识别的架构、阶段和状态等固定字段。页面加载完成、是否播放、网页登录及 CLI 授权彼此独立。 |
+| 减少后台占用 | 原生面板「自检」内可立即释放，按「重新打开」恢复浏览。切走时默认保留视图，也可选 10 分钟后释放或立即释放。策略仅在本次插件运行中有效。释放不清除登录数据，原播放位置会丢失。 |
 
-```text
-正在打开…              进程启动中
-加载中…                正在重载页面
-已就绪                 页面已可用
-没加载起来 · <原因>     失败，按钮变「重试」
-```
+会话联动使用 DSH 的可选服务，接口已按桌面版 0.4.0-rc.2 随附源码核对。宿主缺少接口时只显示可用操作。插件不读取会话正文，不代答或代授权。工具栏只在 DSH 面板内提示。
 
 ### 续看与验证
 
@@ -195,7 +180,7 @@ dsh plugin --profile desktop add ./dsh-douyin-webview-0.2.3.tgz
 
 切走后插件会静音并尝试挂起网页，但正在播放的视频不保证停在同一秒。手动点插件的「刷新」、刷新 DSH 页面或重启 DSH，都不属于续看；重启后 Windows 可以保留登录态，但不会恢复上一个视频。
 
-**其它桌面平台（恢复地址，开发版）**
+**Electron 兼容路径（恢复地址）**
 
 1. 打开一个视频详情、用户主页或搜索结果页。
 2. 切到工作区或会话，再切回「抖音」。
@@ -212,9 +197,10 @@ Host 侧协议（`POST /douyin-plugin/api/panel`，要求 `x-dsh-douyin: panel`�
 | `open` | 首次调用时启动进程 |
 | `layout` | `bounds` = `[x, y, w, h]`（CSS 像素），同时充当心跳 |
 | `reload` | 重载当前页；收到原生完成或失败通知前返回 `loading` |
+| `status` | 读取最新加载和可见状态 |
 | `close` | 结束进程 |
 
-子进程 stdout 只有三种行，Host 直接翻译成状态：`attached` / `ready` / `error <text>`。
+Windows 进程回报 `attached`、`ready`、`visibility shown/hidden` 和 `error <text>`。Host 将失败原因转换为固定错误码。
 
 ---
 
@@ -224,9 +210,11 @@ Host 侧协议（`POST /douyin-plugin/api/panel`，要求 `x-dsh-douyin: panel`�
 dsh-douyin/
 ├── index.js                  【Host】/douyin-plugin/api/{status,panel}
 ├── native-panel.js           【Host】暂存二进制、spawn、翻译 stdout
-├── client.js                 【界面】左栏入口 + 主面板（WindowsFeed / FeedTab）
+├── client.js                 【界面】左栏入口 + 主面板（NativeFeed / FeedTab）
 ├── native/
 │   ├── DouyinView.cs         【原生】WinForms + WebView2 宿主（源码）
+│   ├── macos/                WKWebView 独立窗口
+│   ├── linux/                WebKitGTK 独立窗口
 │   └── win-x64/              编译产物：DouyinView.exe + Core/Loader DLL
 ├── icon.svg                  左栏与商店页图标
 ├── locale/
@@ -239,6 +227,7 @@ dsh-douyin/
 │   └── dsh-desktop-douyin-session.patch   宿主侧持久分区改动示例（仅 Electron 路径）
 ├── test/
 │   ├── smoke-client.mjs      Electron 访客与纯 Web 路径
+│   ├── smoke-work.mjs        会话提醒与计时
 │   ├── smoke-windows.mjs     Windows 面板切换、续租与清理
 │   ├── smoke-host.mjs        Host 半边自检
 │   ├── StorageSmoke.cs       profile 落盘的跨进程验证
@@ -266,8 +255,8 @@ dsh-douyin/
 
 ```text
 点左栏「抖音」
-  └─> WindowsFeed 渲染工具条 + 空 div.dy-stage
-        └─> POST /api/panel { action: "open" }
+  └─> NativeFeed 渲染工具条 + div.dy-stage
+        └─> POST /douyin-plugin/api/panel { action: "open" }
               └─> native-panel.js 暂存二进制 → spawn DouyinView.exe <guid>
                     ├─> 找宿主窗口并校验属主是 DeepSeek Harness.exe → attached
                     ├─> 创建 WebView2 环境（profile 落盘）与控制器
@@ -313,6 +302,7 @@ Windows 的 profile 固定在：
 
 ```sh
 node test/smoke-client.mjs   # Electron 访客与纯 Web 路径
+node test/smoke-work.mjs     # 单会话提醒与休息计时
 node test/smoke-windows.mjs  # Windows：切走隐藏、后台心跳、切回复用、异常清理
 node test/smoke-host.mjs     # Host：路由、来源校验、真实 CLI 调用
 ```
@@ -341,7 +331,7 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 
 ## 说明
 
-- **只在 Windows x64 / ARM64 启用原生后端**；其它平台走 `<webview>`，登录态不落盘。纯网页版两条都用不了，面板显示「这个环境不能内嵌抖音」。
+- 各系统的原生组件、依赖和续看限制见[平台与安装包](#平台与安装包)。
 - **不改抖音的页面结构**：文本匹配隐藏实测不可靠，且容易误伤相邻导航项。用户要的就是「正常的浏览器」。
 - **不自动重载页面**：这是一个浏览器视图，不是会自动刷新自己的看板。
 - **Windows 原生面板会为宿主弹层让位**：遇到宿主模态弹窗，或与面板重叠的可见菜单、下拉等弹层，先隐藏原生面板，弹层关闭后恢复原页面。未标记弹层语义的覆盖层不保证自动让位。
