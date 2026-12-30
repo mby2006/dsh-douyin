@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "抖音",
-    "description": "任务照跑，抖音切回接着看。Windows 在主区续看，macOS 和 Linux 使用独立窗口。可设置休息计时，支持会话状态的 DSH 还能提醒你返回处理任务。",
-    "detail": "docs/DETAIL.md"
+    "description": "等 AI 跑任务时，在 DSH 里刷会儿抖音。设个休息计时，或关注会话，在需要你回应时一键返回。",
+    "detail": "docs/DETAIL.zh.md"
   }
 }

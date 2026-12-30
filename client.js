@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
     const GUEST_WORKSPACE = 'dsh-douyin-feed'
     /** How long to wait after a document loads before reading the video count. */
     const PROBE_MS = 9000
-    const VERSION = '0.3.0-rc.1'
+    const VERSION = '0.3.0-rc.2'
 
     const ZH = {
       panel: '抖音',

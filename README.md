@@ -22,7 +22,7 @@
 
 在 [DeepSeek Harness](https://www.deepseek.com/harness/) 桌面版左栏打开「抖音」，等待任务时可以给自己设个 5 分钟的休息提醒。支持会话状态的宿主还可以关注当前会话，遇到授权、提问或本轮结束时，点工具栏返回处理。
 
-**当前代码为 0.3.0-rc.1 候选版。** 在 DSH 插件市场搜索 `dsh-douyin`，先确认版本与平台。市场和 npm 版本可能不同。要使用本文的新功能，请[安装候选版](#安装)。普通浏览无需安装或授权抖音 CLI。
+**当前代码为 0.3.0-rc.2 候选版。** 在 DSH 插件市场搜索 `dsh-douyin`，先确认版本与平台。市场和 npm 版本可能不同。要使用本文的新功能，请[安装候选版](#安装)。普通浏览无需安装或授权抖音 CLI。
 
 ---
 
@@ -77,14 +77,14 @@
 
 | # | 现象 | 原因 | 处理 |
 |---|---|---|---|
-| 1 | 旧版的启动参数消失了 | RC.1 采用 WebView2 默认沙箱和渲染策略 | 保留 `CreateAsync(null, profile)` |
+| 1 | 旧版的启动参数消失了 | 从 RC.1 起采用 WebView2 默认沙箱和渲染策略 | 保留 `CreateAsync(null, profile)` |
 | 2 | 导航失败或 `RenderProcessExited` | 仅凭错误码无法判断原因 | 先核对 WebView2 运行时、配置目录和自检阶段 |
 | 3 | 控制器创建失败 `E_UNEXPECTED` / `ERROR_BUSY` | 调用了 `SetProcessDpiAwarenessContext` | 保留 Windows DPI 虚拟化，发送 CSS 像素坐标 |
 | 4 | 浏览器进程起不来 | 从工作区路径执行 | 二进制暂存到 `%LOCALAPPDATA%` 再启动 |
 | 5 | 工具栏「页面已加载」但面板纯黑 | 宿主最小化或弹层遮挡时面板会隐藏 | 还原宿主，关闭弹层，核对实际窗口尺寸 |
 | 6 | 窗口已显示但没有画面 | 页面加载完成无法证明画面已显示 | 核对实际画面，记录自检结果和复现步骤 |
 
-> Windows 后端沿用本机配置目录。升级到 RC.1 时无需清空登录数据或添加浏览器启动参数。
+> Windows 后端沿用本机配置目录。升级到 RC.2 时无需清空登录数据或添加浏览器启动参数。
 
 ---
 
@@ -102,10 +102,10 @@
 
 ## 安装
 
-**安装 0.3.0-rc.1 候选版**，可从 npm 指定版本安装。
+**安装 0.3.0-rc.2 候选版**，可从 npm 指定版本安装。
 
 ```sh
-dsh plugin --profile desktop add dsh-douyin-webview@0.3.0-rc.1
+dsh plugin --profile desktop add dsh-douyin-webview@0.3.0-rc.2
 ```
 
 也可用独立的 `rc` 标签安装候选版。本次发布保留 `beta` 和 `latest` 原有指向。
@@ -114,10 +114,10 @@ dsh plugin --profile desktop add dsh-douyin-webview@0.3.0-rc.1
 dsh plugin --profile desktop add dsh-douyin-webview@rc
 ```
 
-也可以从 [GitHub Release](https://github.com/mby2006/dsh-douyin/releases/tag/v0.3.0-rc.1) 下载完整包，在下载目录执行以下命令。可用同一页面的 `SHA256SUMS` 校验文件。
+也可以从 [GitHub Release](https://github.com/mby2006/dsh-douyin/releases/tag/v0.3.0-rc.2) 下载完整包，在下载目录执行以下命令。可用同一页面的 `SHA256SUMS` 校验文件。
 
 ```sh
-dsh plugin --profile desktop add ./dsh-douyin-webview-0.3.0-rc.1.tgz
+dsh plugin --profile desktop add ./dsh-douyin-webview-0.3.0-rc.2.tgz
 ```
 
 **安装 npm 默认版本**，请先在 [npm 包页](https://www.npmjs.com/package/dsh-douyin-webview) 确认版本。默认版本可能尚未包含候选版功能。
@@ -240,6 +240,8 @@ dsh-douyin/
 │   └── en.json               同上（英文）
 ├── docs/
 │   ├── banner.svg            本文件顶部横幅
+│   ├── DETAIL.zh.md          DSH 插件介绍（中文）
+│   ├── DETAIL.en.md          DSH 插件介绍（英文）
 │   ├── DETAIL.md             设计细节 + 六个坑的完整推导
 │   ├── preview/panel.svg     面板布局示意
 │   └── dsh-desktop-douyin-session.patch   宿主侧持久分区改动示例（仅 Electron 路径）

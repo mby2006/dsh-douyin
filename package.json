@@ -1,6 +1,6 @@
 {
   "name": "dsh-douyin-webview",
-  "version": "0.3.0-rc.1",
+  "version": "0.3.0-rc.2",
   "type": "module",
   "description": "Browse Douyin during DSH tasks with an optional session reminder, break timer and native view controls.",
   "keywords": [

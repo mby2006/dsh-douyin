@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Douyin",
-    "description": "Browse Douyin while DSH works. Resume in the main area on Windows or use a separate window on macOS and Linux. Set a break timer and follow one conversation on compatible desktops.",
-    "detail": "docs/DETAIL.md"
+    "description": "Watch Douyin while DSH works. Set a break timer or follow a session and jump back when it needs your input.",
+    "detail": "docs/DETAIL.en.md"
   }
 }
