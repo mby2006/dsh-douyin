@@ -22,7 +22,7 @@
 
 在 [DeepSeek Harness](https://www.deepseek.com/harness/) 桌面版左栏打开「抖音」，等待任务时可以给自己设个 5 分钟的休息提醒。支持会话状态的宿主还可以关注当前会话，遇到授权、提问或本轮结束时，点工具栏返回处理。
 
-**当前代码为 0.3.0-beta.2 测试版。** 在 DSH 插件市场搜索 `dsh-douyin`，先确认版本与平台。市场和 npm 版本可能不同。要使用本文的新功能，请[安装测试版](#安装)。普通浏览无需安装或授权抖音 CLI。
+**当前代码为 0.3.0-beta.3 测试版。** 在 DSH 插件市场搜索 `dsh-douyin`，先确认版本与平台。市场和 npm 版本可能不同。要使用本文的新功能，请[安装测试版](#安装)。普通浏览无需安装或授权抖音 CLI。
 
 ---
 
@@ -102,16 +102,16 @@
 
 ## 安装
 
-**安装 0.3.0-beta.2 测试版**，可从 npm 指定版本安装。
+**安装 0.3.0-beta.3 测试版**，可从 npm 指定版本安装。
 
 ```sh
-dsh plugin --profile desktop add dsh-douyin-webview@0.3.0-beta.2
+dsh plugin --profile desktop add dsh-douyin-webview@0.3.0-beta.3
 ```
 
-也可以从 [GitHub Release](https://github.com/mby2006/dsh-douyin/releases/tag/v0.3.0-beta.2) 下载完整包，在下载目录执行以下命令。可用同一页面的 `SHA256SUMS` 校验文件。
+也可以从 [GitHub Release](https://github.com/mby2006/dsh-douyin/releases/tag/v0.3.0-beta.3) 下载完整包，在下载目录执行以下命令。可用同一页面的 `SHA256SUMS` 校验文件。
 
 ```sh
-dsh plugin --profile desktop add ./dsh-douyin-webview-0.3.0-beta.2.tgz
+dsh plugin --profile desktop add ./dsh-douyin-webview-0.3.0-beta.3.tgz
 ```
 
 **安装 npm 默认版本**，请先在 [npm 包页](https://www.npmjs.com/package/dsh-douyin-webview) 确认版本。默认版本可能尚未包含测试版功能。
@@ -173,6 +173,7 @@ dsh plugin --profile desktop add github:mby2006/dsh-douyin
 ### 状态检查与故障恢复
 
 - 原生视图就绪后每 2.5 秒检查一次。窗口最小化或面板切走后每 15 秒续租。Windows 通过尺寸观察器响应布局变化，弹窗让位和切屏不等待心跳。
+- 切回或关闭弹层时，如果宿主仍返回上一次的显隐状态，工具栏会短暂显示「正在确认窗口状态…」，100 毫秒后再查一次。确认后仍隐藏时会如实提示，不会强制拉起窗口。见[验收记录](docs/ACCEPTANCE.md)。
 - 状态轮询遇到短时连接故障，依次延迟 250 毫秒、1 秒、3 秒重试。已确认网页进程退出时，当前可见视图最多自动重建一次。重建可能丢失播放位置。普通页面加载错误仍由用户选择刷新。
 - macOS 和 Linux 的后台媒体控制跟随插件的隐藏与显示命令。单独最小化独立窗口或切换到其他应用时，系统的音频行为需要在对应桌面环境验证。
 

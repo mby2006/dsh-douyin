@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const flush = () => new Promise(resolve => setImmediate(resolve))
 const zero = [0, 0, 0, 0]
 
-function fixture({ legacyHost = false, platform = 'Win32' } = {}) {
+function fixture({ legacyHost = false, platform = 'Win32', delayedVisibility = false } = {}) {
   const mode = { 'Linux x86_64': 'linux', MacIntel: 'darwin' }[platform]
   const requests = []
   const host = new Map()
@@ -95,7 +95,7 @@ function fixture({ legacyHost = false, platform = 'Win32' } = {}) {
     }
     if (mode && ['show', 'hide'].includes(action)) {
       assert.equal(payload.mode, mode)
-      panel.visible = action === 'show'
+      if (!delayedVisibility) panel.visible = action === 'show'
       if (panel.state === 'opening') panel.state = 'ready'
     }
     if (action === 'reload' && panel.state === 'ready') panel.state = 'loading'
@@ -433,6 +433,94 @@ for (const platform of ['Linux x86_64', 'MacIntel']) {
   await env.advance(32500) // 2.5s to observe the change, then 30s without progress.
   assert.equal(env.state.error, 'LOAD_FAILED')
   assert.equal(env.host.size, 0)
+  env.dispose()
+}
+
+// The Host writes to a pipe and replies before the helper reports visibility.
+// A stale reply must not stay on screen for an entire 2.5 s heartbeat.
+for (const platform of ['Win32', 'MacIntel', 'Linux x86_64']) {
+  const env = fixture({ platform, delayedVisibility: true })
+  const leave = env.mount()
+  await env.advance(0)
+  const panel = env.host.get('panel-1')
+  panel.visible = true
+  leave()
+  await flush()
+  panel.visible = false
+  await env.advance(15000)
+  env.mount()
+  await flush()
+  assert.equal(env.statusLabel, 'checkingVisibility')
+  const before = env.requests.length
+  panel.visible = true
+  await env.advance(100)
+  assert.equal(env.requests.length, before + 1)
+  assert.equal(env.requests.at(-1).action, 'status')
+  assert.equal(env.state.hidden, undefined)
+  assert.equal(env.state.phase, 'ready')
+  assert.equal(env.panel.getVisibility(), true)
+  await env.advance(2499)
+  assert.equal(env.requests.length, before + 1, 'normal polling resumes after one check')
+  const overlay = platform === 'Win32' ? env.openOverlay('menu') : null
+  if (!overlay) {
+    panel.visible = false
+    env.showWindow()
+  }
+  await flush()
+  assert.equal(env.statusLabel, 'checkingVisibility')
+  env.panel.release()
+  await env.advance(500)
+  assert.equal(env.requests.at(-1).action, 'close', 'release cancels a pending visibility check')
+  assert.equal(env.state.phase, 'released')
+  env.dispose()
+  assert.equal(env.timers.size, 0)
+}
+
+{
+  const env = fixture()
+  env.mount()
+  await env.advance(0)
+  const panel = env.host.get('panel-1')
+  panel.visible = true
+  const menu = env.openOverlay('menu')
+  await flush()
+  panel.visible = false
+  await env.advance(100)
+  assert.equal(env.statusLabel, 'feedReadyHidden')
+  menu.close()
+  await flush()
+  const count = env.requests.length
+  await env.advance(2000)
+  assert.equal(env.statusLabel, 'feedReadyHidden', 'respect a genuinely hidden window')
+  assert.equal(env.requests.length, count + 1, 'no repeated probes if still hidden')
+  assert.equal(env.requests.at(-1).action, 'status')
+  env.dispose()
+}
+
+{
+  const env = fixture({ delayedVisibility: true })
+  const leave = env.mount()
+  await env.advance(0)
+  const panel = env.host.get('panel-1')
+  panel.visible = true
+  leave()
+  await flush()
+  panel.visible = false
+  await env.advance(15000)
+  const finishShow = env.hold(r => r.action === 'layout' && r.bounds[2] > 0)
+  env.mount()
+  env.resize(300)
+  await env.advance(16)
+  finishShow()
+  await flush()
+  await env.advance(0)
+  assert.equal(env.statusLabel, 'checkingVisibility', 'a queued resize must preserve the visibility check')
+  env.resize(350)
+  await env.advance(16)
+  panel.visible = true
+  await env.advance(84)
+  assert.equal(env.statusLabel, 'feedReady', 'a second resize must not postpone the original deadline')
+  assert.equal(env.requests.at(-1).action, 'status')
   env.dispose()
 }
 

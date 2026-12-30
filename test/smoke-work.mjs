@@ -153,8 +153,12 @@ delete b.pendingInteraction
 notify()
 assert.match(labels(), /执行出错/)
 click('知道了')
-notify()
-assert.doesNotMatch(labels(), /执行出错/)
+// Repeated updates from another live session must not re-arm the dismissed notice.
+for (let i = 0; i < 1000; i++) {
+  a.running = i % 2 === 1
+  notify()
+  assert.doesNotMatch(labels(), /执行出错|本轮已结束|正在等待你的授权/)
+}
 Object.assign(b, { running: true, completionUnread: false, completionFailed: false })
 notify()
 click('05:00')

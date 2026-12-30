@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
     const GUEST_WORKSPACE = 'dsh-douyin-feed'
     /** How long to wait after a document loads before reading the video count. */
     const PROBE_MS = 9000
-    const VERSION = '0.3.0-beta.2'
+    const VERSION = '0.3.0-beta.3'
 
     const ZH = {
       panel: '抖音',
@@ -50,6 +50,7 @@ window.__ModuleLoader__.load({
       feedWindowReady: '抖音在独立窗口中打开',
       feedWindowHidden: '抖音窗口已隐藏',
       feedReadyHidden: '页面已加载，窗口暂时隐藏',
+      checkingVisibility: '正在确认窗口状态…',
       feedReadyCount: '检测到 {n} 个视频元素',
       feedNoVideo: '页面已打开，但暂时没检测到视频',
       feedAgentRefused: 'UA 没改掉，抖音可能会卡在「加载中」',
@@ -133,6 +134,7 @@ window.__ModuleLoader__.load({
       feedWindowReady: 'Douyin opens in a separate window',
       feedWindowHidden: 'Douyin window hidden',
       feedReadyHidden: 'Page loaded, window temporarily hidden',
+      checkingVisibility: 'Checking window visibility…',
       feedReadyCount: '{n} video elements detected',
       feedNoVideo: 'The page opened, but no video was detected yet',
       feedAgentRefused: 'The user agent was not replaced; Douyin may stay on 加载中',
@@ -1044,6 +1046,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       const loading = { phase: 'loading', error: '' }
       const ready = { phase: 'ready', error: '' }
       const readyHidden = { ...ready, hidden: true }
+      const checkingVisibility = { ...ready, checking: true }
       let snapshot = opening
       let target = null
       let session = null
@@ -1231,6 +1234,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
         let starting = !panel.started
         let polling = false
         let retryDelay = 0
+        let visibilityChanged = false
         try {
           if (starting) {
             if (!target) { stop(); return }
@@ -1252,35 +1256,45 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
             if (panel.lastDesired !== desired || panel.show) {
               panel.show = false
               await request(panel, desired ? 'show' : 'hide')
+              visibilityChanged = true
               panel.lastDesired = desired
             } else await request(panel, 'status')
-            polling = false
-            panel.pollRetry = 0
-            if (panel === session && !panel.dirty) {
-              if (panel.state === 'ready') publish(panel.loadError ? { ...ready, hidden: panel.visible === false, error: panel.loadError } : panel.visible === false ? readyHidden : ready)
-              else if (panel.state === 'loading') publish(loading)
+          } else {
+            const bounds = geometry()
+            const key = bounds.join(',')
+            if (panel.state !== 'ready' || key !== panel.lastGeometry || Date.now() - panel.lastUpdate >= 5000) {
+              polling = true
+              await request(panel, 'layout', bounds)
+              const desired = bounds[2] > 0
+              visibilityChanged = panel.lastDesired !== desired
+              panel.lastDesired = desired
+              panel.lastGeometry = key
+              panel.lastUpdate = Date.now()
+            } else if (target && panel.visible !== undefined) {
+              // Older Hosts omit the field and do not recognize the status action.
+              polling = true
+              await request(panel, 'status')
             }
-            return
           }
-          const bounds = geometry()
-          const key = bounds.join(',')
-          if (panel.state !== 'ready' || key !== panel.lastGeometry || Date.now() - panel.lastUpdate >= 5000) {
-            polling = true
-            await request(panel, 'layout', bounds)
-            polling = false
-            panel.lastGeometry = key
-            panel.lastUpdate = Date.now()
-          } else if (target && panel.visible !== undefined) {
-            // Older Hosts omit the field and do not recognize the status action.
-            polling = true
-            await request(panel, 'status')
-            polling = false
-          }
+          polling = false
           panel.pollRetry = 0
           if (panel !== session) return
+          // A pipe write may be acknowledged before the helper reports visibility.
+          // Keep the deadline across queued resizes, without extending it on each layout.
+          const now = Date.now()
+          if (!target || document.hidden || typeof panel.visible !== 'boolean' || panel.visible === panel.lastDesired) {
+            panel.visibilityDue = 0
+          } else if (visibilityChanged) panel.visibilityDue = now + 100
           if (panel.state !== 'opening') restoreTitle(panel)
           if (panel.reload || panel.state === 'loading' || panel.state === 'attached') publish(loading)
-          else if (!panel.dirty) publish(panel.state === 'ready' ? (panel.visible === false ? readyHidden : ready) : opening)
+          else if (!panel.dirty) {
+            if (panel.state !== 'ready') publish(opening)
+            else if (panel.loadError) publish({ ...ready, hidden: panel.visible === false, error: panel.loadError })
+            else if (panel.visibilityDue > now) {
+              retryDelay = Math.min(100, panel.visibilityDue - now)
+              publish(checkingVisibility)
+            } else publish(panel.visible === false ? readyHidden : ready)
+          }
         } catch (cause) {
           if (panel === session) {
             const retry = [250, 1000, 3000]
@@ -1338,7 +1352,7 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
       return {
         getState: () => snapshot,
         getArch: () => arch,
-        getVisibility: () => session?.visible,
+        getVisibility: () => snapshot.checking ? undefined : session?.visible,
         recheck: wake,
         release,
         attach(element, onState) {
@@ -1348,7 +1362,8 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
           const mounted = { element, onState }
           target = mounted
           observeStage()
-          onState(snapshot)
+          if (session && snapshot.hidden && !snapshot.error) publish(checkingVisibility)
+          else onState(snapshot)
           if (session) wake()
           else if (!['failed', 'released', 'recovering'].includes(snapshot.phase)) start()
           return () => {
@@ -1452,18 +1467,19 @@ html[data-platform='darwin'] .dy-bar { padding-top: calc(var(--dsh-frame-top-cle
 
     function NativeFeed({ t, panel, work }) {
       const stage = useRef(null)
-      const [{ phase, error, hidden }, setState] = useState(panel.getState)
+      const [{ phase, error, hidden, checking }, setState] = useState(panel.getState)
       React.useLayoutEffect(() => panel.attach(stage.current, setState), [panel])
       const status = phase === 'released' ? t('released')
         : phase === 'recovering' ? t('recovering')
         : error ? t(issues[error][0]) + ' · ' + t('feedFailed')
+        : checking ? t('checkingVisibility')
         : phase === 'ready' && separateMode ? t(hidden ? 'feedWindowHidden' : 'feedWindowReady')
           : t(phase === 'ready' ? (hidden ? 'feedReadyHidden' : 'feedReady') : phase === 'loading' ? 'feedLoading' : 'feedOpening')
 
       return h('div', { className: 'dy-root' },
         h('style', null, CSS),
         h('div', { className: 'dy-bar' },
-          h('span', { className: phase === 'ready' && !error && !hidden ? 'dy-state dy-ok' : 'dy-state',
+          h('span', { className: phase === 'ready' && !error && !hidden && !checking ? 'dy-state dy-ok' : 'dy-state',
             role: 'status', title: status, 'data-tone': error ? 'err' : undefined }, status),
           h('span', { className: 'dy-spacer' }),
           h(WorkTools, { t, work, panel, phase, error, hidden }),

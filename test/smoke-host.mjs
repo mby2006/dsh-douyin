@@ -106,7 +106,8 @@ if (fixed.data.item_list[0].item_id !== '7300000000000000001') throw new Error('
 if (fixed.data.item_list[0].digg_count !== 12345) throw new Error('id rewrite touched a counter')
 console.log('big-id rewrite OK')
 
-if (process.platform === 'win32' && ['x64', 'arm64'].includes(process.arch)) {
+// Drive the Windows protocol in Linux CI too. The streams replace the helper.
+{
   const id = '00000000-0000-4000-8000-000000000001'
   const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), exitCode: null })
   const commands = []
@@ -116,7 +117,8 @@ if (process.platform === 'win32' && ['x64', 'arm64'].includes(process.arch)) {
     child.stdout.end()
     child.emit('close')
   })
-  const panels = nativePanels(viewId => { assert.equal(viewId, id); return child })
+  const panels = nativePanels(viewId => { assert.equal(viewId, id); return child },
+    { platform: 'win32', arch: 'x64' })
   const call = async (action, bounds) => {
     const req = {
       method: 'POST', headers: { 'x-dsh-douyin': 'panel', 'content-type': 'application/json' },
@@ -137,6 +139,13 @@ if (process.platform === 'win32' && ['x64', 'arm64'].includes(process.arch)) {
     child.stdout.write('visibility shown\n')
     assert.equal((await call('status')).visible, true)
     assert.deepEqual(commands, [], 'status polls must not write to native stdin')
+    assert.equal((await call('layout', [0, 0, 0, 0])).visible, true, 'layout only acknowledges the command')
+    child.stdout.write('visibility hidden\n')
+    assert.equal((await call('status')).visible, false)
+    assert.equal((await call('layout', [0, 0, 600, 400])).visible, false, 'show can still report hidden')
+    child.stdout.write('visibility shown\n')
+    assert.equal((await call('status')).visible, true)
+    assert.deepEqual(commands.splice(0), ['0 0 0 0\n', '0 0 600 400\n'])
     assert.equal((await call('reload')).state, 'loading')
     assert.equal((await call('reload')).state, 'loading')
     assert.equal((await call('layout', [0, 0, 0, 0])).state, 'loading')
@@ -146,15 +155,13 @@ if (process.platform === 'win32' && ['x64', 'arm64'].includes(process.arch)) {
     child.stdout.write('error Navigation failed https://example.invalid/?token=secret\n')
     child.stdout.write('visibility hidden\nready\n')
     assert.deepEqual(await call('reload'), { status: 200, state: 'failed', visible: true, ok: false,
-      platform: 'win32', arch: process.arch, code: 'LOAD_FAILED', error: 'Page load failed.' })
+      platform: 'win32', arch: 'x64', code: 'LOAD_FAILED', error: 'Page load failed.' })
     assert.deepEqual(commands, ['reload\n', '0 0 0 0\n', 'reload\n'])
     console.log('Windows Host gates reload until native completion and preserves failure state')
   } finally {
     panels.dispose()
     await new Promise(resolve => setImmediate(resolve))
   }
-} else {
-  console.log('Windows native command test skipped on this platform')
 }
 
 console.log('OK')
