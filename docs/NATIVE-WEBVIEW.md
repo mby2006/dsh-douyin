@@ -36,6 +36,8 @@ Linux 和 macOS 已实现独立窗口。仓库只带这两端的源码，[完整
 
 ## 4. 进程控制与存储
 
+Beta.2 的隐藏命令同时处理主页面和登录弹窗。macOS 调用 [WKWebView 媒体暂停接口](https://developer.apple.com/documentation/webkit/wkwebview/setallmediaplaybacksuspended%28_%3Acompletionhandler%3A%29) ，显示时解除暂停限制。Linux 使用 WebKitGTK 的静音状态，先保存再还原。两端都不修改系统音量。Linux 自动化只检查 WebView 静音标志，完整音频体验仍需在实际桌面环境验证。
+
 - **兼容性**：Windows 保留现有文本协议及 `open/layout/reload/status/close` 动作。macOS/Linux 可新增版本化 JSON Lines 适配器，不要求 Windows 二进制同步迁移。前端先探测插件后端能力，再决定是否发送几何；旧后端未宣告能力时保持原路径。
 - **协议草案**：辅助进程首先回报 `hello {version, capabilities}`；候选能力为 `showHide`、`reload`、`followBounds`。随后接受 `show`、`hide`、`reload`、`close`，仅在宣告 `followBounds` 时接受 `layout`。回报 `ready`、`visibility`、`loadFinished`、`error`；用请求序号区分连续 reload，命令收到不代表页面加载完成。stdout 仅放协议；日志走 stderr 并限长，禁止输出 Cookie、授权地址查询参数和扫码数据。
 - **生存期**：`opening → ready → loading → ready`，异常进入 `failed`，关闭进入 `closing`。显隐与加载状态分开；隐藏不导航也不销毁 WebView，但系统对隐藏窗口的视频调度需实测。前端仍在但面板隐藏时维持租约；前端消失、Host 退出或 stdin EOF 时清理。正常退出先发 `close`，超时才终止，不把强杀后刚写入的数据也保证保留。

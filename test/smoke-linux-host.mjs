@@ -44,6 +44,8 @@ try {
   assert.equal((await request('reload')).state, 'loading')
   child.stdout.write('loaded\n')
   assert.equal((await request('hide')).loadError, '')
+  child.stdout.write('load-error WEB_PROCESS_TERMINATED\n')
+  assert.equal((await request('status')).loadError, 'WEB_PROCESS_TERMINATED')
   assert.equal((await request('close')).status, 200)
   assert.equal((await request('status')).status, 410)
   assert.deepEqual(cmds, ['show\n', 'reload\n', 'reload\n', 'hide\n', 'close\n'])

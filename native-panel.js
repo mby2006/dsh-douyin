@@ -118,12 +118,14 @@ export function nativePanels(launchView, { platform = process.platform, arch = p
       panel.error = message
       panel.code = code
     }
-    child.stdin.on('error', () => fail('Desktop view closed.'))
+    const exited = () => fail('Desktop view closed.', panel.initialized ? 'WEB_PROCESS_TERMINATED' : 'START_FAILED')
+    child.stdin.on('error', exited)
     child.once('error', () => fail('Cannot start native view.'))
-    child.once('close', () => fail('Desktop view closed.'))
+    child.once('close', exited)
     createInterface({ input: child.stdout }).on('line', (line) => {
       if (panel.state === 'failed') return
       // AppKit/GTK helpers announce window readiness before navigation finishes.
+      if (line === 'ready') panel.initialized = true
       if (line === 'attached' || line === 'ready') panel.state = separate && line === 'ready' ? 'loading' : line
       else if (line === 'visibility shown' || line === 'visibility hidden') panel.visible = line === 'visibility shown'
       else if (separate && line === 'loaded') { panel.state = 'ready'; panel.loadError = '' }
@@ -134,6 +136,7 @@ export function nativePanels(launchView, { platform = process.platform, arch = p
         const reason = line.slice(6)
         // Never forward exception text, local paths or navigation URLs.
         if (reason === 'NO_DISPLAY') fail('No desktop session.', 'UNSUPPORTED')
+        else if (reason === 'RenderProcessExited' || reason === 'BrowserProcessExited') fail('Web process exited.', 'WEB_PROCESS_TERMINATED')
         else if (reason === 'PROFILE_IN_USE') fail('Profile busy.', 'BUSY')
         else if (panel.state === 'loading' || /^(?:Connection|CannotConnect|HostName|Certificate|Timeout|Disconnected|Server|Redirect|WebError|Navigation)/.test(reason)) {
           fail('Page load failed.', 'LOAD_FAILED')

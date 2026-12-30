@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-let definition, page, now = 0, timeout, cursor, tree
+let definition, page, now = 0, cursor, tree
+const timers = new Map()
+const storage = new Map()
 const hooks = [], effects = [], cleanups = []
 const react = {
   createElement: (type, props, ...children) => ({ type, props, children }),
@@ -25,9 +27,10 @@ const react = {
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 new Function('window', 'navigator', 'Date', 'setTimeout', 'clearTimeout', source)(
   { dshDesktop: { browser: {} }, __ModuleLoader__: { load: d => { definition = d } },
+    localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
     addEventListener() {}, removeEventListener() {} },
   { platform: 'Win32' }, { now: () => now },
-  fn => { timeout = fn; return fn }, fn => { if (fn === timeout) timeout = null },
+  (fn, ms) => { timers.set(fn, now + ms); return fn }, fn => timers.delete(fn),
 )
 
 const subscriptions = new Set()
@@ -75,7 +78,7 @@ function nodes(element = tree) {
   return [element, ...element.children.filter(Boolean).filter(c => c.type).flatMap(nodes)]
 }
 function click(text) {
-  const button = nodes().find(el => el.type === 'button' && el.children[0] === text)
+  const button = nodes().find(el => el.type === 'button' && (el.children[0] === text || el.props['aria-label'] === text))
   assert.ok(button && !button.props.disabled, 'expected enabled ' + text)
   button.props.onClick()
   render()
@@ -85,6 +88,11 @@ function labels() {
 }
 function notify() {
   for (const listener of subscriptions) listener()
+  render()
+}
+function advance(ms) {
+  now += ms
+  for (const [fn, at] of timers) if (now >= at) { timers.delete(fn); fn() }
   render()
 }
 render()
@@ -103,26 +111,40 @@ click('休息到本轮结束')
 b.pendingInteraction = { sessionId: 'b', kind: 'approval', key: 'one' }
 notify()
 assert.match(labels(), /B · 正在等待你的授权/)
-click('稍后')
+click('1 分钟后提醒')
 notify()
 assert.doesNotMatch(labels(), /授权/)
+advance(59999)
+assert.doesNotMatch(labels(), /授权/)
+advance(1)
+assert.match(labels(), /授权/)
+click('1 分钟后提醒')
 b.pendingInteraction = { sessionId: 'b', kind: 'question', key: 'two' }
 notify()
 assert.match(labels(), /回答/)
+assert.equal(timers.size, 0, 'new request cancels stale snooze')
 click('休息到本轮结束')
 click('5 分钟')
 assert.match(labels(), /05:00/)
-now = 301000
-timeout()
-render()
-assert.match(labels(), /回答 · 休息时间到了/)
+advance(301000)
+assert.match(labels(), /回答.*休息时间到了/)
 assert.deepEqual(opened, [])
+click('1 分钟后提醒')
+assert.doesNotMatch(labels(), /回答/)
+assert.match(labels(), /休息时间到了/)
+advance(60000)
+assert.match(labels(), /回答/)
 click('再休息 5 分钟')
 assert.match(labels(), /05:00/)
 assert.doesNotMatch(labels(), /休息时间到了/)
 sessions.byId.b.retainedBy = {}
 sessions.byId.a.retainedBy.mainView = 1
+const original = ctx.uiWorkspace.openSession
+ctx.uiWorkspace.openSession = () => { throw new Error('transient host error') }
 click('前往处理')
+assert.match(labels(), /重试跳转/)
+ctx.uiWorkspace.openSession = original
+click('重试跳转')
 assert.deepEqual(opened, ['b'])
 Object.assign(b, { running: false, completionUnread: true, completionFailed: true })
 notify()
@@ -130,7 +152,7 @@ assert.doesNotMatch(labels(), /出错/)
 delete b.pendingInteraction
 notify()
 assert.match(labels(), /执行出错/)
-click('稍后')
+click('知道了')
 notify()
 assert.doesNotMatch(labels(), /执行出错/)
 Object.assign(b, { running: true, completionUnread: false, completionFailed: false })
@@ -139,7 +161,9 @@ click('05:00')
 click('休息到本轮结束')
 b.running = false
 notify()
-assert.match(labels(), /本轮已结束 · 休息时间到了/)
+assert.match(labels(), /本轮已结束.*休息时间到了/)
+click('自由浏览')
+assert.match(labels(), /本轮已结束/)
 archivedSessionIds.push('b') // Disappears between drawing and clicking.
 click('查看结果')
 assert.deepEqual(opened, ['b'])
@@ -156,9 +180,35 @@ click('开始计时')
 assert.match(labels(), /07:00/)
 click('07:00')
 click('自由浏览')
-assert.equal(timeout, null)
+assert.equal(timers.size, 0)
 click('返回工作')
 assert.deepEqual(opened, ['b', null])
+const prefs = page.props.work.preferences
+prefs.change({ autoFollow: true, snooze: 5, policy: 'balanced', delay: 2, id: 'secret' })
+assert.deepEqual(JSON.parse([...storage.values()][0]), { autoFollow: true, snooze: 5, policy: 'balanced', delay: 2, duration: 7 })
+for (const slot of hooks) slot?.off?.()
+hooks.length = 0
+definition.factory(() => react).apply(ctx)
+toolbar.props.work = page.props.work
+render()
+assert.match(labels(), /已关注/)
+a.pendingInteraction = { sessionId: 'a', kind: 'approval', key: 'new' }
+notify()
+click('5 分钟后提醒')
+delete a.pendingInteraction
+notify()
+advance(300000)
+assert.doesNotMatch(labels(), /授权/)
+a.pendingInteraction = { sessionId: 'a', kind: 'approval', key: 'another' }
+notify()
+click('本次不再提醒')
+advance(300000)
+notify()
+assert.doesNotMatch(labels(), /授权/)
+click('已关注')
+click('取消关注')
+notify()
+assert.doesNotMatch(labels(), /已关注/)
 for (const slot of hooks) slot?.off?.()
 for (const cleanup of cleanups.reverse()) cleanup?.()
 assert.equal(subscriptions.size, 0)

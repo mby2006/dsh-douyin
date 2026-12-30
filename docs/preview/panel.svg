@@ -28,8 +28,12 @@
     <text x="572" y="108">已关注</text>
     <text x="644" y="108">04:32</text>
     <text x="706" y="108">返回工作</text>
-    <text x="796" y="108">自检</text>
-    <text x="856" y="108">刷新</text>
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M791 103h5l2-6 4 12 3-6h5"/>
+      <path d="M835 99h4m4 0h9M835 107h9m4 0h4"/>
+      <circle cx="841" cy="99" r="2"/><circle cx="846" cy="107" r="2"/>
+      <path d="M889 102a7 7 0 1 0-2 6M889 96v6h-6"/>
+    </g>
   </g>
 
   <!-- 主区域：抖音内容示意 -->

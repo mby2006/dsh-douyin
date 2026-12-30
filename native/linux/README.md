@@ -1,5 +1,7 @@
 # Linux Douyin native window
 
+On `hide`, the helper mutes both the main WebView and any open login popup. On `show`, each recovers its previous mute setting. Video time can advance while muted. The CI test in `test/linux-media.c` checks both mute flags under Xvfb. For a real audio check, try hide twice and show once with a playing video, then repeat with a muted video. The original sound setting should survive both cases.
+
 This helper uses GTK4 and WebKitGTK 6.0. It does not modify DSH. It opens a **separate** window under X11 or Wayland; it does not embed or track the DSH window. On 2026-12-11, the user reported that the Linux native-window tests ran normally. Distribution, architecture, display backend and individual test results were not recorded.
 
 ## Build on the target Linux system

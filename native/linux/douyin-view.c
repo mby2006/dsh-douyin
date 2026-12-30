@@ -21,6 +21,9 @@ typedef struct {
     WebKitWebView *view;
     GtkWindow *popup;
     gboolean popup_ready;
+    gboolean parked;
+    gboolean main_was_muted;
+    gboolean popup_was_muted;
     gboolean main_failed;
     gboolean closing;
     guint input_source;
@@ -189,6 +192,10 @@ static GtkWidget *create_popup(WebKitWebView *opener, WebKitNavigationAction *ac
 
     /* A related view preserves window.opener and uses the opener's network session. */
     WebKitWebView *view = g_object_new(WEBKIT_TYPE_WEB_VIEW, "related-view", opener, NULL);
+    if (panel->parked) {
+        panel->popup_was_muted = webkit_web_view_get_is_muted(view);
+        webkit_web_view_set_is_muted(view, TRUE);
+    }
     panel->popup = GTK_WINDOW(gtk_window_new());
     gtk_window_set_title(panel->popup, "抖音登录");
     gtk_window_set_default_size(panel->popup, 680, 640);
@@ -202,8 +209,26 @@ static GtkWidget *create_popup(WebKitWebView *opener, WebKitNavigationAction *ac
     return GTK_WIDGET(g_object_ref(view));
 }
 
+/* A repeated hide must not replace the saved user preference with our mute. */
+static void park_media(Panel *panel, gboolean parked)
+{
+    if (panel->parked == parked)
+        return;
+    panel->parked = parked;
+    if (parked)
+        panel->main_was_muted = webkit_web_view_get_is_muted(panel->view);
+    webkit_web_view_set_is_muted(panel->view, parked || panel->main_was_muted);
+    if (panel->popup) {
+        WebKitWebView *popup = WEBKIT_WEB_VIEW(gtk_window_get_child(panel->popup));
+        if (parked)
+            panel->popup_was_muted = webkit_web_view_get_is_muted(popup);
+        webkit_web_view_set_is_muted(popup, parked || panel->popup_was_muted);
+    }
+}
+
 static void hide_window(Panel *panel)
 {
+    park_media(panel, TRUE);
     if (panel->popup)
         gtk_widget_set_visible(GTK_WIDGET(panel->popup), FALSE);
     gtk_widget_set_visible(GTK_WIDGET(panel->window), FALSE);
@@ -258,6 +283,7 @@ static void command(Panel *panel)
     const char *line = panel->line;
     if (strcmp(line, "show") == 0) {
         gtk_window_present(panel->window);
+        park_media(panel, FALSE);
         if (panel->popup && panel->popup_ready)
             gtk_window_present(panel->popup);
         emit(gtk_widget_get_visible(GTK_WIDGET(panel->window)) ? "visibility shown" : "visibility hidden");

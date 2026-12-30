@@ -17,6 +17,7 @@ function fixture({ legacyHost = false, platform = 'Win32' } = {}) {
   const observers = new Map()
   const overlays = new Set()
   const documentListeners = new Map()
+  let resize
   let hooks, definition, page, mounted, nextTimer = 0, nextId = 0, now = 0, held, brokenLayout = false
   const document = {
     title: 'Harness', hidden: false, head: {}, documentElement: {},
@@ -35,6 +36,13 @@ function fixture({ legacyHost = false, platform = 'Win32' } = {}) {
   const window = {
     __ModuleLoader__: { load(value) { definition = value } },
     dshDesktop: { browser: {} }, innerWidth: 1600, innerHeight: 900,
+    ResizeObserver: class {
+      constructor(callback) { resize = callback }
+      observe() {}
+      disconnect() { resize = null }
+    },
+    requestAnimationFrame(callback) { timers.set(++nextTimer, { callback, at: now + 16 }); return nextTimer },
+    cancelAnimationFrame(id) { timers.delete(id) },
     addEventListener(name, callback) { listeners.set(name, callback) },
     removeEventListener(name, callback) {
       assert.equal(listeners.get(name), callback)
@@ -92,7 +100,8 @@ function fixture({ legacyHost = false, platform = 'Win32' } = {}) {
     }
     if (action === 'reload' && panel.state === 'ready') panel.state = 'loading'
     if (legacyHost && action === 'status') return response(400, { error: 'Unknown panel action.' })
-    return response(200, { ok: true, state: panel.state, ...(legacyHost ? {} : { visible: panel.visible ?? null }) })
+    if (panel.code) return response(200, { ok: false, code: panel.code })
+    return response(200, { ok: true, state: panel.state, loadError: panel.loadError, ...(legacyHost ? {} : { visible: panel.visible ?? null }) })
   }
   new Function('window', 'document', 'navigator', 'crypto', 'MutationObserver', 'Date', 'fetch', 'setTimeout', 'clearTimeout', source)(
     window, document, { platform }, { randomUUID: () => `panel-${++nextId}` }, MutationObserver,
@@ -115,6 +124,15 @@ function fixture({ legacyHost = false, platform = 'Win32' } = {}) {
   }
   return {
     host, requests, document, timers, listeners, panel: page.options.inject().panel,
+    preferences: page.options.inject().work.preferences,
+    setHidden(value) {
+      document.hidden = value
+      documentListeners.get('visibilitychange')()
+    },
+    resize(x) {
+      mounted.element.getBoundingClientRect = () => ({ left: x, right: 1500, top: 80, bottom: 800 })
+      resize()
+    },
     mount(x = 250) {
       const entry = { element: { isConnected: true, getBoundingClientRect: () => ({ left: x, right: 1500, top: 80, bottom: 800 }) } }
       render(entry)
@@ -177,7 +195,7 @@ for (const platform of ['Linux x86_64', 'MacIntel']) {
   assert.deepEqual(env.requests.map(r => r.action), ['open', 'show'])
   assert.equal(env.state.phase, 'ready')
   env.host.get('panel-1').visible = false // User pressed the native close button.
-  await env.advance(750)
+  await env.advance(2500)
   assert.equal(env.state.hidden, true)
   assert.equal(env.requests.at(-1).action, 'status', 'the heartbeat must not reopen the window')
   env.showWindow()
@@ -231,7 +249,7 @@ for (const platform of ['Linux x86_64', 'MacIntel']) {
   assert.deepEqual(env.requests.filter(r => r.action !== 'layout' && r.action !== 'status').map(r => r.action), ['open', 'reload'])
   assert.equal(env.state.phase, 'loading', 'Host accepting the command is not completion')
   panel.state = 'ready'
-  await env.advance(180)
+  await env.advance(300)
   assert.equal(env.state.phase, 'ready', 'native completion must re-enable reload')
   assert.equal(env.host.get('panel-1'), panel, 'refresh must not replace the view')
   env.failNextLayout()
@@ -314,27 +332,27 @@ for (const platform of ['Linux x86_64', 'MacIntel']) {
   // Native owner minimization can hide the view even with unchanged bounds.
   const layoutCount = env.requests.filter(r => r.action === 'layout').length
   panel.visible = false
-  await env.advance(180)
+  await env.advance(2500)
   assert.equal(env.state.phase, 'ready')
   assert.equal(env.statusLabel, 'feedReadyHidden')
   assert.equal(env.requests.filter(r => r.action === 'layout').length, layoutCount)
   panel.visible = true
-  await env.advance(180)
+  await env.advance(2500)
   assert.equal(env.statusLabel, 'feedReady')
 
-  env.document.hidden = true
-  await env.advance(180)
+  env.setHidden(true)
+  await flush()
   assert.deepEqual(panel.bounds, zero)
   panel.visible = false
-  await env.advance(180)
+  await env.advance(15000)
   assert.equal(env.statusLabel, 'feedReadyHidden')
   env.click()
   await flush()
   assert.equal(env.statusLabel, 'feedLoading', 'visibility must not override loading')
-  env.document.hidden = false
   panel.visible = true
   panel.state = 'ready'
-  await env.advance(180)
+  env.setHidden(false)
+  await flush()
   assert.equal(env.statusLabel, 'feedReady')
   env.dispose()
   await flush()
@@ -376,12 +394,12 @@ for (const platform of ['Linux x86_64', 'MacIntel']) {
   const menu = env.openOverlay('menu')
   await flush()
   assert.deepEqual(panel.bounds, zero)
-  env.document.hidden = true
+  env.setHidden(true)
   menu.close()
   await env.advance(180)
   assert.deepEqual(panel.bounds, zero, 'closing the menu while minimized must not show the view')
-  env.document.hidden = false
-  await env.advance(180)
+  env.setHidden(false)
+  await flush()
   assert.deepEqual(panel.bounds, original)
   assert.equal(env.host.get('panel-1'), panel, 'the last close must restore the same native view')
 
@@ -412,7 +430,7 @@ for (const platform of ['Linux x86_64', 'MacIntel']) {
   await env.advance(0)
   assert.ok(env.host.has('panel-2'))
   env.host.get('panel-2').state = 'loading'
-  await env.advance(30500)
+  await env.advance(32500) // 2.5s to observe the change, then 30s without progress.
   assert.equal(env.state.error, 'LOAD_FAILED')
   assert.equal(env.host.size, 0)
   env.dispose()
@@ -422,7 +440,7 @@ for (const [policy, delay] of [['save', 0], ['balanced', 600000]]) {
   const env = fixture()
   const leave = env.mount()
   await env.advance(0)
-  env.panel.setPolicy(policy)
+  env.preferences.change({ policy })
   leave()
   const again = env.mount()
   await flush()
@@ -442,4 +460,66 @@ for (const [policy, delay] of [['save', 0], ['balanced', 600000]]) {
   env.dispose()
 }
 
-console.log('Native views: park, reuse, visibility, overlays, legacy Host, race, timeout and release OK')
+for (const platform of ['Win32', 'MacIntel', 'Linux x86_64']) {
+  const env = fixture({ platform })
+  const leave = env.mount()
+  await env.advance(0)
+  const count = async () => {
+    const before = env.requests.length
+    await env.advance(60000)
+    return env.requests.length - before
+  }
+  const active = await count()
+  assert.equal(active, 24)
+  if (platform === 'Win32') {
+    const before = env.requests.length
+    env.resize(300)
+    env.resize(350)
+    await env.advance(16)
+    assert.deepEqual(env.host.get('panel-1').bounds, [350, 80, 1150, 720])
+    assert.equal(env.requests.length, before + 1, 'coalesce changes in a frame')
+  }
+  env.setHidden(true)
+  await flush()
+  const minimized = await count()
+  assert.equal(minimized, 4)
+  env.setHidden(false)
+  await flush()
+  leave()
+  await flush()
+  const parked = await count()
+  assert.equal(parked, 4)
+  assert.equal(env.documentListeners.size, 0)
+  console.log(platform, 'simulated requests/min', { active, minimized, parked })
+  env.dispose()
+}
+
+for (const platform of ['Win32', 'MacIntel', 'Linux x86_64']) {
+  const env = fixture({ platform })
+  env.mount()
+  await env.advance(0)
+  const crash = () => {
+    const panel = [...env.host.values()][0]
+    panel[platform === 'Win32' ? 'code' : 'loadError'] = 'WEB_PROCESS_TERMINATED'
+  }
+  crash()
+  await env.advance(2500)
+  assert.equal(env.state.phase, 'recovering')
+  await env.advance(750)
+  assert.ok(env.host.has('panel-2'))
+  crash()
+  await env.advance(5000)
+  assert.equal(env.state.error, 'WEB_PROCESS_TERMINATED')
+  assert.equal(env.host.size, 0, 'do not loop on persistent crashes')
+  env.click()
+  await env.advance(0)
+  crash()
+  await env.advance(2500)
+  env.panel.release()
+  await env.advance(1000)
+  assert.equal(env.state.phase, 'released')
+  assert.equal(env.host.size, 0, 'manual release cancels automatic recovery')
+  env.dispose()
+}
+
+console.log('Native views: park, reuse, visibility, overlays, legacy Host, race, timeout, recovery and release OK')

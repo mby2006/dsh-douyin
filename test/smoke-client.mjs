@@ -139,7 +139,8 @@ new Function('window', 'document', 'navigator', 'require', 'fetch', 'setTimeout'
 
 if (!definition) throw new Error('module did not register a factory')
 // The module id has to follow the package name, so read it instead of pinning it.
-const expectedId = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).name
+const { name: expectedId, version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+if (!source.includes(`const VERSION = '${version}'`)) throw new Error('diagnostics version differs from package')
 if (definition.id !== expectedId) throw new Error(`unexpected module id ${definition.id}, expected ${expectedId}`)
 
 const mod = definition.factory(requireStub)
@@ -369,14 +370,14 @@ reloadButton.onClick()
 if (guest.reloaded.length !== 2 || guest.reloaded[1] !== current) throw new Error('reload stayed locked after the page stopped loading')
 console.log('current-page reload, duplicate suppression and guest focus OK')
 
-if (lastButtons.map(b => b.children).join(',') !== '休息计时,刷新') throw new Error('expected timer and reload without session services')
+if (lastButtons.map(b => b['aria-label'] || b.children).join(',') !== '休息计时,设置,刷新') throw new Error('expected timer, settings and reload without session services')
 for (const gone of ['在浏览器打开', '收藏', '账号', '影院']) {
   if (lastLabels.includes(gone)) throw new Error(`the ${gone} control is still rendered`)
 }
 for (const gone of ['AccountDrawer', 'FavoritesDrawer', 'pageLoginScript', 'readList', 'shortCount', 'shortDate', "t('account')", "t('favorites')", "t('cinema')", 'drawer', 'login-begin']) {
   if (source.includes(gone)) throw new Error(`a removed feature is still present: ${gone}`)
 }
-console.log('toolbar degrades to timer and reload')
+console.log('toolbar degrades to timer, settings and reload')
 
 // A dictionary key nothing reads is a string that will drift out of sync with
 // every other locale, so the panel keeps none.

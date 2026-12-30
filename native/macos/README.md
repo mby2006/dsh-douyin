@@ -1,5 +1,7 @@
 # macOS Douyin window
 
+On `hide`, the helper requests WebKit media suspension for the page and its login popup. On `show`, it removes the suspension without issuing a play command. Test a playing and a paused video separately. Repeat hide twice and show once, then check the main window's close button. Verify silence while parked and check whether user pause and mute settings survive.
+
 Requires macOS 14 or later and a graphical login session. Build on macOS with Xcode or the Command Line Tools providing the macOS 14 SDK or later:
 
 ```sh
